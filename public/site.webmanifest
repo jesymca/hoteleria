@@ -1,0 +1,31 @@
+{
+  "name": "Hotelería Venezuela — Sistema SaaS y Directorio de Posadas",
+  "short_name": "Hotelería VE",
+  "description": "Control integral de hoteles y posadas en Venezuela con tasa oficial BCV, Rack visual, POS multi-área y buscador público de alojamientos.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "lang": "es-VE",
+  "theme_color": "#0F4C4C",
+  "background_color": "#FAF7F2",
+  "icons": [
+    {
+      "src": "/img/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/img/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

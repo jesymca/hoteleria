@@ -6,7 +6,7 @@
   "main": "api/index.js",
   "scripts": {
     "dev": "vercel dev",
-    "build": "echo 'No build step required for static SPA + Vercel Serverless Functions'",
+    "build": "node scripts/build-seo.mjs",
     "start": "vercel dev"
   },
   "keywords": [

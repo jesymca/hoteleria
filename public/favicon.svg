@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Hotelería Venezuela Logotipo">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0F4C4C"/>
+      <stop offset="100%" stop-color="#082E2E"/>
+    </linearGradient>
+    <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#C4683F"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bgGrad)"/>
+  <rect x="6" y="6" width="116" height="116" rx="26" fill="none" stroke="#FAF7F2" stroke-opacity="0.16" stroke-width="2"/>
+  <path d="M32 94V56C32 38.327 46.327 24 64 24C81.673 24 96 38.327 96 56V94" fill="none" stroke="#FAF7F2" stroke-width="7" stroke-linecap="butt"/>
+  <path d="M47 94V60C47 50.611 54.611 43 64 43C73.389 43 81 50.611 81 60V94" fill="none" stroke="url(#goldGrad)" stroke-width="6" stroke-linecap="butt"/>
+  <line x1="24" y1="96" x2="104" y2="96" stroke="#FAF7F2" stroke-width="7" stroke-linecap="round"/>
+  <path d="M64 53L67.6 62.4L77 66L67.6 69.6L64 79L60.4 69.6L51 66L60.4 62.4Z" fill="#F59E0B"/>
+</svg>
