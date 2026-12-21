@@ -4,6 +4,8 @@ import { State } from './state.js';
 import { UI } from './ui.js';
 import { Uploader } from './uploader.js';
 import { PDFService } from './pdf-service.js';
+import { QRService } from './qr-service.js';
+import { LiveSync } from './live-sync.js';
 // Helper CSV Utility for POS catalog imports
 const CSVUtil = {
     downloadTemplate(filename, content) {
@@ -81,25 +83,53 @@ const CSVUtil = {
 export const ViewsHotel = {
     // 1. RACK DE HABITACIONES INTERACTIVO
     async renderRack(container) {
-        container.innerHTML = `<div class="text-center py-5"><div class="spinner-border text-primary" role="status"></div><p class="mt-2">Cargando Rack de Habitaciones...</p></div>`;
+        const boot = State.getBootstrap();
+        if (!boot || !boot.rooms) {
+            container.innerHTML = `
+                <div class="d-flex justify-content-between align-items-center mb-4">
+                    <div>
+                        <div class="skeleton-line mb-2" style="height: 28px; width: 260px;"></div>
+                        <div class="skeleton-line" style="height: 16px; width: 340px;"></div>
+                    </div>
+                </div>
+                <div class="row g-3">
+                    ${[1, 2, 3, 4].map(() => `
+                        <div class="col-12 col-sm-6 col-md-4 col-lg-3">
+                            <div class="skeleton-card" aria-busy="true">
+                                <div class="skeleton-line mb-2" style="height: 22px; width: 55%;"></div>
+                                <div class="skeleton-line mb-3" style="height: 14px; width: 80%;"></div>
+                                <div class="skeleton-line" style="height: 36px; width: 100%;"></div>
+                            </div>
+                        </div>
+                    `).join('')}
+                </div>
+            `;
+        }
 
         try {
-            const [roomsData, bookingsData] = await Promise.all([
-                API.get('/rooms'),
-                API.get('/bookings')
-            ]);
+            let roomsData;
+            if (boot && boot.rooms) {
+                roomsData = boot;
+                State.invalidateCache();
+            } else {
+                roomsData = await API.get('/rooms?include=bookings');
+            }
             const rooms = roomsData.rooms || [];
             const types = roomsData.roomTypes || [];
-            const bookings = bookingsData || [];
+            const bookings = roomsData.bookings || [];
 
-            const user = State.getUser();
             const isStaff = State.isStaff();
 
             let html = `
                 <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
                     <div>
-                        <h2 class="fw-bold mb-1"><i class="bi bi-grid-3x3-gap-fill text-primary me-2"></i>Rack Visual de Habitaciones</h2>
-                        <p class="text-muted mb-0">Estado en tiempo real de la capacidad y gestión de huéspedes</p>
+                        <div class="d-flex align-items-center gap-2 flex-wrap mb-1">
+                            <h2 class="fw-bold mb-0"><i class="bi bi-grid-3x3-gap-fill text-primary me-2"></i>Rack Visual de Habitaciones</h2>
+                            <span class="badge bg-success-subtle text-success border border-success-subtle d-inline-flex align-items-center gap-1">
+                                <span class="rounded-circle bg-success d-inline-block" style="width:7px;height:7px;"></span>En vivo
+                            </span>
+                        </div>
+                        <p class="text-muted mb-0">Estado en tiempo real de la capacidad, consumos cargados y gestión de huéspedes</p>
                     </div>
                     <div class="d-flex gap-2 flex-wrap">
                         <button class="btn btn-success fw-bold shadow-sm" id="btnRackCheckIn"><i class="bi bi-box-arrow-in-right me-1"></i>Nuevo Check-in</button>
@@ -116,47 +146,47 @@ export const ViewsHotel = {
                 <!-- Legend Cards -->
                 <div class="row g-2 mb-4">
                     <div class="col">
-                        <div class="p-3 border rounded shadow-sm d-flex align-items-center bg-white h-100">
+                        <div class="p-3 surface-card d-flex align-items-center h-100">
                             <div class="rounded-circle p-2 bg-success text-white me-2 me-md-3"><i class="bi bi-check-lg fs-5"></i></div>
                             <div>
                                 <div class="text-muted small">Disponibles</div>
-                                <div class="fs-4 fw-bold text-success">${rooms.filter(r => r.status === 'AVAILABLE').length}</div>
+                                <div class="fs-4 fw-bold text-success font-mono-num">${rooms.filter(r => r.status === 'AVAILABLE').length}</div>
                             </div>
                         </div>
                     </div>
                     <div class="col">
-                        <div class="p-3 border rounded shadow-sm d-flex align-items-center bg-white h-100">
+                        <div class="p-3 surface-card d-flex align-items-center h-100">
                             <div class="rounded-circle p-2 bg-primary text-white me-2 me-md-3"><i class="bi bi-calendar-event fs-5"></i></div>
                             <div>
                                 <div class="text-muted small">Reservadas</div>
-                                <div class="fs-4 fw-bold text-primary">${rooms.filter(r => r.status === 'RESERVED').length}</div>
+                                <div class="fs-4 fw-bold text-primary font-mono-num">${rooms.filter(r => r.status === 'RESERVED').length}</div>
                             </div>
                         </div>
                     </div>
                     <div class="col">
-                        <div class="p-3 border rounded shadow-sm d-flex align-items-center bg-white h-100">
+                        <div class="p-3 surface-card d-flex align-items-center h-100">
                             <div class="rounded-circle p-2 bg-danger text-white me-2 me-md-3"><i class="bi bi-person-fill fs-5"></i></div>
                             <div>
                                 <div class="text-muted small">Ocupadas</div>
-                                <div class="fs-4 fw-bold text-danger">${rooms.filter(r => r.status === 'OCCUPIED').length}</div>
+                                <div class="fs-4 fw-bold text-danger font-mono-num">${rooms.filter(r => r.status === 'OCCUPIED').length}</div>
                             </div>
                         </div>
                     </div>
                     <div class="col">
-                        <div class="p-3 border rounded shadow-sm d-flex align-items-center bg-white h-100">
+                        <div class="p-3 surface-card d-flex align-items-center h-100">
                             <div class="rounded-circle p-2 bg-warning text-dark me-2 me-md-3"><i class="bi bi-brush-fill fs-5"></i></div>
                             <div>
                                 <div class="text-muted small">En Limpieza</div>
-                                <div class="fs-4 fw-bold text-warning">${rooms.filter(r => r.status === 'CLEANING').length}</div>
+                                <div class="fs-4 fw-bold text-warning font-mono-num">${rooms.filter(r => r.status === 'CLEANING').length}</div>
                             </div>
                         </div>
                     </div>
                     <div class="col">
-                        <div class="p-3 border rounded shadow-sm d-flex align-items-center bg-white h-100">
+                        <div class="p-3 surface-card d-flex align-items-center h-100">
                             <div class="rounded-circle p-2 bg-secondary text-white me-2 me-md-3"><i class="bi bi-tools fs-5"></i></div>
                             <div>
                                 <div class="text-muted small">Mantenimiento</div>
-                                <div class="fs-4 fw-bold text-secondary">${rooms.filter(r => r.status === 'MAINTENANCE').length}</div>
+                                <div class="fs-4 fw-bold text-secondary font-mono-num">${rooms.filter(r => r.status === 'MAINTENANCE').length}</div>
                             </div>
                         </div>
                     </div>
@@ -167,7 +197,7 @@ export const ViewsHotel = {
             `;
 
             if (rooms.length === 0) {
-                html += `<div class="col-12"><div class="alert alert-info text-center py-4"><i class="bi bi-info-circle fs-3 d-block mb-2"></i>No hay habitaciones registradas. Haga clic en "Nueva Habitación" para empezar.</div></div>`;
+                html += `<div class="col-12"><div class="surface-card text-center py-5"><i class="bi bi-door-open fs-1 text-primary d-block mb-2"></i><h3 class="h5 fw-bold">Aún no hay habitaciones en el rack</h3><p class="text-muted mb-0">Haz clic en "Nueva Habitación" para empezar a operar.</p></div></div>`;
             } else {
                 rooms.forEach(room => {
                     const statusClass = room.status === 'AVAILABLE' ? 'status-available' :
@@ -175,12 +205,15 @@ export const ViewsHotel = {
                                         room.status === 'OCCUPIED' ? 'status-occupied' :
                                         room.status === 'CLEANING' ? 'status-cleaning' : 'status-maintenance';
 
-                    const statusBadgeText = room.status === 'AVAILABLE' ? 'Disponible 🟢' :
-                                            room.status === 'RESERVED' ? 'Reservada 🔵' :
-                                            room.status === 'OCCUPIED' ? 'Ocupada 🔴' :
-                                            room.status === 'CLEANING' ? 'En Limpieza 🟡' : 'Mantenimiento 🟠';
+                    const statusBadgeText = room.status === 'AVAILABLE' ? '<i class="bi bi-check-circle-fill me-1"></i>Disponible' :
+                                            room.status === 'RESERVED' ? '<i class="bi bi-calendar-check-fill me-1"></i>Reservada' :
+                                            room.status === 'OCCUPIED' ? '<i class="bi bi-person-fill me-1"></i>Ocupada' :
+                                            room.status === 'CLEANING' ? '<i class="bi bi-stars me-1"></i>En Limpieza' : '<i class="bi bi-tools me-1"></i>Mantenimiento';
 
                     const activeBooking = bookings.find(b => b.room_id === room.id && (b.status === 'RESERVED' || b.status === 'CHECKED_IN'));
+                    const expUsd = activeBooking ? Number(activeBooking.total_expenses_usd || 0) : 0;
+                    const grossUsd = activeBooking ? (Number(activeBooking.total_amount_usd || 0) + expUsd) : 0;
+                    const balUsd = activeBooking ? Math.max(0, grossUsd - Number(activeBooking.deposit_usd || 0)) : 0;
 
                     html += `
                         <div class="col-12 col-sm-6 col-md-4 col-lg-3">
@@ -193,8 +226,14 @@ export const ViewsHotel = {
                                     <span class="badge room-badge rounded-pill">${statusBadgeText}</span>
                                 </div>
                                 <div class="mb-3">
-                                    ${activeBooking ? `<small class="text-primary fw-semibold d-block"><i class="bi bi-person-badge me-1"></i>${activeBooking.guest_name}</small>` : ''}
-                                    <small class="text-secondary d-block"><i class="bi bi-card-text me-1"></i>${room.notes || 'Sin observaciones'}</small>
+                                    ${activeBooking ? `
+                                        <small class="text-primary fw-semibold d-block"><i class="bi bi-person-badge me-1"></i>${activeBooking.guest_name}</small>
+                                        <div class="d-flex flex-wrap gap-1 mt-1 font-mono-num">
+                                            <span class="badge bg-info-subtle text-dark border">Consumos: $${expUsd.toFixed(2)}</span>
+                                            <span class="badge bg-light text-primary border">Saldo: $${balUsd.toFixed(2)}</span>
+                                        </div>
+                                    ` : ''}
+                                    <small class="text-secondary d-block mt-1"><i class="bi bi-card-text me-1"></i>${room.notes || 'Sin observaciones'}</small>
                                     ${room.cleaned_by ? `<small class="text-success d-block"><i class="bi bi-check-all me-1"></i>Limpia por: ${room.cleaned_by}</small>` : ''}
                                 </div>
                                 <div class="mt-auto d-flex flex-column gap-1">
@@ -210,8 +249,20 @@ export const ViewsHotel = {
                                             <button class="btn btn-sm btn-outline-primary flex-fill btn-rack-pos-cobro" data-id="${room.id}">
                                                 <i class="bi bi-cash-stack"></i> POS
                                             </button>
+                                            ${activeBooking && activeBooking.guest_token ? `
+                                                <button class="btn btn-sm btn-outline-success flex-fill btn-rack-guest-pass"
+                                                    data-token="${activeBooking.guest_token}"
+                                                    data-guest="${activeBooking.guest_name || ''}"
+                                                    data-phone="${activeBooking.guest_phone || ''}"
+                                                    data-room="${room.room_number}"
+                                                    data-checkin="${activeBooking.check_in_date || ''}"
+                                                    data-checkout="${activeBooking.check_out_date || ''}"
+                                                    title="QR y Enlace WhatsApp del Huésped">
+                                                    <i class="bi bi-qr-code"></i> QR
+                                                </button>
+                                            ` : ''}
                                             <button class="btn btn-sm btn-outline-danger flex-fill btn-rack-cancel-reserved" data-booking-id="${activeBooking ? activeBooking.id : ''}">
-                                                <i class="bi bi-x-circle"></i> Cancelar
+                                                <i class="bi bi-x-circle"></i>
                                             </button>
                                         </div>
                                     ` : room.status === 'AVAILABLE' ? `
@@ -234,9 +285,23 @@ export const ViewsHotel = {
                                         <button class="btn btn-sm btn-primary w-100 btn-rack-pos-cobro fw-bold mb-1" data-id="${room.id}">
                                             <i class="bi bi-cash-stack me-1"></i>Cobrar / POS
                                         </button>
-                                        <button class="btn btn-sm btn-outline-danger w-100 btn-rack-checkout" data-id="${room.id}">
-                                            <i class="bi bi-box-arrow-right me-1"></i>Check-out
-                                        </button>
+                                        <div class="d-flex gap-1 w-100">
+                                            ${activeBooking && activeBooking.guest_token ? `
+                                                <button class="btn btn-sm btn-outline-success flex-fill btn-rack-guest-pass"
+                                                    data-token="${activeBooking.guest_token}"
+                                                    data-guest="${activeBooking.guest_name || ''}"
+                                                    data-phone="${activeBooking.guest_phone || ''}"
+                                                    data-room="${room.room_number}"
+                                                    data-checkin="${activeBooking.check_in_date || ''}"
+                                                    data-checkout="${activeBooking.check_out_date || ''}"
+                                                    title="QR y Enlace WhatsApp del Huésped">
+                                                    <i class="bi bi-qr-code me-1"></i>QR / WA
+                                                </button>
+                                            ` : ''}
+                                            <button class="btn btn-sm btn-outline-danger flex-fill btn-rack-checkout" data-id="${room.id}">
+                                                <i class="bi bi-box-arrow-right me-1"></i>Check-out
+                                            </button>
+                                        </div>
                                     `}
                                 </div>
                             </div>
@@ -248,8 +313,15 @@ export const ViewsHotel = {
             html += `</div>`;
             container.innerHTML = html;
 
-            // Bind Action Listeners
             this.bindRackEvents(container, rooms, types);
+            LiveSync.watchAdmin({
+                viewKey: 'rack',
+                onUpdate: () => {
+                    if (window.location.hash === '#habitaciones' || !window.location.hash) {
+                        this.renderRack(container);
+                    }
+                }
+            });
         } catch (err) {
             container.innerHTML = `<div class="alert alert-danger">${err.message}</div>`;
         }
@@ -342,6 +414,21 @@ export const ViewsHotel = {
             };
         });
 
+        // Room Card Digital Pass / QR / WhatsApp Buttons
+        container.querySelectorAll('.btn-rack-guest-pass').forEach(btn => {
+            btn.onclick = () => {
+                QRService.openPassModal({
+                    hotel: State.getHotel(),
+                    token: btn.getAttribute('data-token'),
+                    guestName: btn.getAttribute('data-guest'),
+                    guestPhone: btn.getAttribute('data-phone'),
+                    roomNumber: btn.getAttribute('data-room'),
+                    checkInDate: btn.getAttribute('data-checkin'),
+                    checkOutDate: btn.getAttribute('data-checkout')
+                });
+            };
+        });
+
         // Quick Cleaning View Button
         const btnCleaning = container.querySelector('#btnQuickCleaningView');
         if (btnCleaning) {
@@ -356,7 +443,7 @@ export const ViewsHotel = {
                     btn.disabled = true;
                     btn.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span>Procesando...`;
                     await API.put('/rooms/status', { roomId, status: 'AVAILABLE' });
-                    UI.showToast('Habitación marcada como Limpia y Disponible exitosamente ✨', 'success');
+                    UI.showToast('Habitación marcada como Limpia y Disponible exitosamente.', 'success');
                     this.renderRack(container);
                 } catch (e) {
                     UI.showToast(e.message, 'danger');
@@ -829,9 +916,12 @@ export const ViewsHotel = {
         let rooms = [];
         let guests = [];
         try {
-            const roomsData = await API.get('/rooms');
+            const [roomsData, guestsRes] = await Promise.all([
+                API.get('/rooms'),
+                API.get('/guests')
+            ]);
             rooms = (roomsData.rooms || []).filter(r => r.status === 'AVAILABLE' || r.id === preselectedRoomId);
-            guests = await API.get('/guests');
+            guests = guestsRes || [];
         } catch (e) {
             UI.showToast('Error cargando datos para Check-in: ' + e.message, 'danger');
             return;
@@ -843,7 +933,7 @@ export const ViewsHotel = {
         const tomorrowStr = tomorrow.toISOString().split('T')[0];
 
         UI.showModal({
-            title: '🛎️ Nuevo Check-in / Asignar Habitación Directa',
+            title: 'Nuevo Check-in / Asignar Habitación Directa',
             bodyHtml: `
                 <form id="formCheckInRack">
                     <div class="card border-0 bg-light p-3 mb-3 rounded-3">
@@ -853,7 +943,7 @@ export const ViewsHotel = {
                                 <label class="form-label small fw-semibold">Seleccionar Huésped Existente</label>
                                 <select class="form-select form-select-sm" id="ciGuestSelect">
                                     <option value="">-- Registrar Nuevo Huésped A Continuación --</option>
-                                    ${guests.map(g => `<option value="${g.id}">${g.full_name} (${g.document_type || 'V'}-${g.document_id})</option>`).join('')}
+                                    ${guests.map(g => `<option value="${g.id}" data-name="${g.full_name}" data-phone="${g.phone || ''}">${g.full_name} (${g.document_type || 'V'}-${g.document_id})</option>`).join('')}
                                 </select>
                             </div>
                             <div class="col-md-5 d-flex align-items-end">
@@ -861,7 +951,7 @@ export const ViewsHotel = {
                             </div>
                         </div>
                         <div class="row g-2" id="quickGuestFields">
-                            <div class="col-md-6">
+                            <div class="col-md-4">
                                 <input type="text" class="form-control form-control-sm" id="ciGuestName" placeholder="Nombre completo del cliente">
                             </div>
                             <div class="col-md-2">
@@ -873,8 +963,11 @@ export const ViewsHotel = {
                                     <option value="PASSPORT">Pasaporte</option>
                                 </select>
                             </div>
-                            <div class="col-md-4">
-                                <input type="text" class="form-control form-control-sm" id="ciGuestDocId" placeholder="N° Cédula / RIF / ID">
+                            <div class="col-md-3">
+                                <input type="text" class="form-control form-control-sm" id="ciGuestDocId" placeholder="N° Cédula / RIF">
+                            </div>
+                            <div class="col-md-3">
+                                <input type="text" class="form-control form-control-sm" id="ciGuestPhone" placeholder="WhatsApp (0414...)">
                             </div>
                         </div>
                     </div>
@@ -917,17 +1010,25 @@ export const ViewsHotel = {
                     text: ' Confirmar Check-in Directo',
                     class: 'btn-success fw-bold',
                     onClick: async () => {
-                        let guestId = document.getElementById('ciGuestSelect').value;
-                        if (!guestId) {
-                            const name = document.getElementById('ciGuestName').value.trim();
+                        const guestSelectEl = document.getElementById('ciGuestSelect');
+                        let guestId = guestSelectEl.value;
+                        let guestName = '';
+                        let guestPhone = '';
+                        if (guestId) {
+                            const opt = guestSelectEl.options[guestSelectEl.selectedIndex];
+                            guestName = opt ? (opt.getAttribute('data-name') || opt.textContent) : '';
+                            guestPhone = opt ? (opt.getAttribute('data-phone') || '') : '';
+                        } else {
+                            guestName = document.getElementById('ciGuestName').value.trim();
                             const docType = document.getElementById('ciGuestDocType').value;
                             const docId = document.getElementById('ciGuestDocId').value.trim();
-                            if (!name || !docId) {
+                            guestPhone = document.getElementById('ciGuestPhone').value.trim();
+                            if (!guestName || !docId) {
                                 UI.showToast('Debe seleccionar un huésped existente o ingresar Nombre y N° Documento.', 'danger');
                                 return;
                             }
                             try {
-                                const newG = await API.post('/guests', { fullName: name, documentType: docType, documentId: docId });
+                                const newG = await API.post('/guests', { fullName: guestName, documentType: docType, documentId: docId, phone: guestPhone });
                                 guestId = (newG && newG.guest && newG.guest.id) ? newG.guest.id : (newG && newG.id ? newG.id : null);
                                 if (!guestId) {
                                     UI.showToast('No se pudo determinar el ID del huésped.', 'danger');
@@ -953,13 +1054,14 @@ export const ViewsHotel = {
                         const roomSelect = document.getElementById('ciRoomSelect');
                         const selectedOption = roomSelect ? roomSelect.options[roomSelect.selectedIndex] : null;
                         const nightPrice = selectedOption ? parseFloat(selectedOption.getAttribute('data-price') || 0) : 0;
+                        const roomNumLabel = selectedOption ? (selectedOption.textContent.split('-')[0].replace('Hab.', '').trim()) : '';
                         const d1 = new Date(checkInDate);
                         const d2 = new Date(checkOutDate);
                         const diffDays = Math.max(1, Math.round((d2 - d1) / (1000 * 60 * 60 * 24)));
                         const totalAmountUsd = nightPrice * diffDays;
 
                         try {
-                            await API.post('/bookings', {
+                            const bkRes = await API.post('/bookings', {
                                 roomId,
                                 guestId,
                                 checkInDate,
@@ -972,7 +1074,20 @@ export const ViewsHotel = {
 
                             UI.showToast('Check-in realizado exitosamente. Habitación ocupada.', 'success');
                             bootstrap.Modal.getInstance(document.getElementById('dynamicModal')).hide();
-                            this.renderRack(container);
+                            await this.renderRack(container);
+                            if (bkRes && bkRes.guestToken) {
+                                setTimeout(() => {
+                                    QRService.openPassModal({
+                                        hotel: State.getHotel(),
+                                        token: bkRes.guestToken,
+                                        guestName,
+                                        guestPhone,
+                                        roomNumber: roomNumLabel,
+                                        checkInDate,
+                                        checkOutDate
+                                    });
+                                }, 260);
+                            }
                         } catch (err) {
                             UI.showToast('Error al realizar Check-in: ' + err.message, 'danger');
                         }
@@ -984,64 +1099,95 @@ export const ViewsHotel = {
 
     async showPOSCobroModal(container, roomId, isCheckout = false) {
         try {
-            const bookings = await API.get('/bookings?status=CHECKED_IN');
+            const [bookings, paymentMethods] = await Promise.all([
+                API.get('/bookings?status=CHECKED_IN'),
+                API.get('/payment-methods')
+            ]);
             const booking = bookings.find(b => b.room_id === roomId);
             if (!booking) {
                 UI.showToast('No hay una ocupación activa en esta habitación.', 'warning');
                 return;
             }
 
-            const expenses = await API.get(`/expenses?bookingId=${booking.id}`);
-            const totalExpensesUsd = expenses.reduce((acc, e) => acc + Number(e.amount_usd || 0), 0);
-            const subtotalUsd = Number(booking.total_amount_usd);
-            const totalUsd = subtotalUsd + totalExpensesUsd;
+            const summaryData = await API.get(`/bookings/summary?bookingId=${encodeURIComponent(booking.id)}`);
+            const expenses = summaryData.expenses || [];
+            const fin = summaryData.financials || {};
+            const totalExpensesUsd = Number(fin.consumosUsd ?? expenses.reduce((acc, e) => acc + Number(e.amount_usd || 0), 0));
+            const subtotalUsd = Number(fin.hospedajeUsd ?? booking.total_amount_usd);
+            const paidPriorUsd = Number(fin.totalAbonadoUsd ?? booking.deposit_usd ?? 0);
+            const totalUsd = Number(fin.totalAcumuladoUsd ?? (subtotalUsd + totalExpensesUsd));
+            const balanceDueUsd = Number(fin.saldoPendienteUsd ?? Math.max(0, totalUsd - paidPriorUsd));
 
-            const bcvRateData = await API.get('/billing/bcv');
+            const cachedBcv = State.getBcvRate();
+            const bcvRateData = summaryData.bcv || ((cachedBcv && !State.isBcvStale(600000)) ? cachedBcv : await API.get('/billing/bcv'));
             const bcvRate = Number(bcvRateData.promedio || 40.0);
-            const totalVes = totalUsd * bcvRate;
+            const totalVes = balanceDueUsd * bcvRate;
 
-            const paymentMethods = await API.get('/payment-methods');
             const activeMethods = paymentMethods.filter(m => Number(m.is_active) === 1);
 
             UI.showModal({
-                title: isCheckout ? '🧾 Check-out & Cobro Final POS' : '💳 POS de Recepción - Registrar Cobro',
+                title: isCheckout ? 'Check-out & Cobro Final POS' : 'POS de Recepción - Registrar Cobro',
                 bodyHtml: `
                     <div class="card border-0 bg-light p-3 mb-3 rounded-3">
-                        <div class="d-flex justify-content-between align-items-center mb-2">
+                        <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
                             <h6 class="fw-bold text-primary mb-0"><i class="bi bi-person-badge-fill me-1"></i>Detalles de Ocupación</h6>
-                            <span class="badge bg-primary fs-6">Hab. ${booking.room_number}</span>
+                            <div class="d-flex align-items-center gap-2">
+                                ${booking.guest_token ? `
+                                    <button type="button" class="btn btn-xs btn-outline-success fw-bold" id="btnModalOpenGuestQr">
+                                        <i class="bi bi-qr-code me-1"></i>QR / WhatsApp
+                                    </button>
+                                ` : ''}
+                                <span class="badge bg-primary fs-6">Hab. ${booking.room_number}</span>
+                            </div>
                         </div>
                         <p class="mb-1"><strong>Huésped:</strong> ${booking.guest_name} (${booking.document_type || 'V'}-${booking.document_id})</p>
                         <p class="mb-0 small text-muted"><strong>Período:</strong> ${booking.check_in_date} al ${booking.check_out_date}</p>
                     </div>
 
-                    <!-- Account Balance Summary -->
+                    <!-- Account Balance Summary (Live Consolidated) -->
                     <div class="row g-2 mb-3">
                         <div class="col-6 col-md-3">
                             <div class="p-2 border rounded bg-white text-center">
                                 <small class="text-muted d-block">Hospedaje</small>
-                                <span class="fw-bold text-dark">$${subtotalUsd.toFixed(2)}</span>
+                                <span class="fw-bold text-dark font-mono-num">$${subtotalUsd.toFixed(2)}</span>
                             </div>
                         </div>
                         <div class="col-6 col-md-3">
                             <div class="p-2 border rounded bg-white text-center">
-                                <small class="text-muted d-block">Consumos Extras (${expenses.length})</small>
-                                <span class="fw-bold text-dark">$${totalExpensesUsd.toFixed(2)}</span>
+                                <small class="text-muted d-block">Consumos (${expenses.length})</small>
+                                <span class="fw-bold text-dark font-mono-num">$${totalExpensesUsd.toFixed(2)}</span>
                             </div>
                         </div>
                         <div class="col-6 col-md-3">
                             <div class="p-2 border rounded bg-white text-center">
-                                <small class="text-muted d-block">TOTAL USD</small>
-                                <span class="fw-bold text-primary fs-5">$${totalUsd.toFixed(2)}</span>
+                                <small class="text-muted d-block">Abonos Previos</small>
+                                <span class="fw-bold text-success font-mono-num">- $${paidPriorUsd.toFixed(2)}</span>
                             </div>
                         </div>
                         <div class="col-6 col-md-3">
                             <div class="p-2 border rounded bg-white text-center">
-                                <small class="text-muted d-block">TOTAL VES (BCV ${bcvRate.toFixed(2)})</small>
-                                <span class="fw-bold text-success fs-6">Bs. ${totalVes.toFixed(2)}</span>
+                                <small class="text-muted d-block">SALDO PENDIENTE</small>
+                                <span class="fw-bold text-primary fs-5 font-mono-num d-block">$${balanceDueUsd.toFixed(2)}</span>
+                                <small class="text-success fw-bold font-mono-num">Bs. ${totalVes.toFixed(2)}</small>
                             </div>
                         </div>
                     </div>
+
+                    ${expenses.length > 0 ? `
+                        <details class="mb-3 p-2 border rounded bg-light small">
+                            <summary class="fw-semibold text-primary" style="cursor: pointer;">
+                                <i class="bi bi-cup-hot me-1"></i>Ver detalle en vivo de ${expenses.length} consumo(s) ($${totalExpensesUsd.toFixed(2)} USD)
+                            </summary>
+                            <div class="mt-2 d-flex flex-column gap-1" style="max-height: 150px; overflow-y: auto;">
+                                ${expenses.map(e => `
+                                    <div class="d-flex justify-content-between border-bottom pb-1">
+                                        <span>${e.description}</span>
+                                        <strong class="font-mono-num">$${Number(e.amount_usd).toFixed(2)}</strong>
+                                    </div>
+                                `).join('')}
+                            </div>
+                        </details>
+                    ` : ''}
 
                     <!-- Payment Form POS -->
                     <div class="card border-0 bg-white p-3 border rounded-3 shadow-sm">
@@ -1051,7 +1197,7 @@ export const ViewsHotel = {
                             <label class="form-label fw-semibold small">Seleccionar Medio de Pago Configurado</label>
                             <select class="form-select form-select-sm" id="posMethodSelect">
                                 <option value="">-- Seleccionar Forma de Pago --</option>
-                                ${activeMethods.map(m => `<option value="${m.id}" data-reqval="${m.requires_admin_validation}" data-details="${m.account_details || ''}" data-bank="${m.bank_name || ''}">${m.name} (${Number(m.requires_admin_validation) === 1 ? '⚠️ Requiere Validación Admin' : '✅ Confirmación Inmediata'})</option>`).join('')}
+                                ${activeMethods.map(m => `<option value="${m.id}" data-reqval="${m.requires_admin_validation}" data-details="${m.account_details || ''}" data-bank="${m.bank_name || ''}">${m.name} (${Number(m.requires_admin_validation) === 1 ? 'Requiere Validación Admin' : 'Confirmación Inmediata'})</option>`).join('')}
                             </select>
                         </div>
 
@@ -1062,7 +1208,7 @@ export const ViewsHotel = {
                         <div class="row g-2 mb-3">
                             <div class="col-md-6">
                                 <label class="form-label fw-semibold small">Monto Recibido / Cobrado ($USD)</label>
-                                <input type="number" step="0.01" class="form-control form-control-sm" id="posAmountUsd" value="${totalUsd.toFixed(2)}">
+                                <input type="number" step="0.01" class="form-control form-control-sm" id="posAmountUsd" value="${balanceDueUsd.toFixed(2)}">
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label fw-semibold small">Banco Origen / Entidad (Si es Transferencia)</label>
@@ -1085,11 +1231,11 @@ export const ViewsHotel = {
                             <label class="form-label fw-semibold small d-block">Condición de Pago / Facturación</label>
                             <div class="form-check form-check-inline">
                                 <input class="form-check-input" type="radio" name="posStatusRadio" id="posPaidRadio" value="PAID" checked>
-                                <label class="form-check-label text-success fw-bold" for="posPaidRadio">🟢 PAGADO COMPLETAMENTE</label>
+                                <label class="form-check-label text-success fw-bold" for="posPaidRadio"><i class="bi bi-check-circle-fill me-1"></i>PAGADO COMPLETAMENTE</label>
                             </div>
                             <div class="form-check form-check-inline">
                                 <input class="form-check-input" type="radio" name="posStatusRadio" id="posCreditRadio" value="CREDIT">
-                                <label class="form-check-label text-warning fw-bold" for="posCreditRadio">🟡 LÍNEA DE CRÉDITO / PENDIENTE</label>
+                                <label class="form-check-label text-warning fw-bold" for="posCreditRadio"><i class="bi bi-clock-history me-1"></i>LÍNEA DE CRÉDITO / PENDIENTE</label>
                             </div>
                         </div>
                     </div>
@@ -1107,7 +1253,7 @@ export const ViewsHotel = {
                             const notes = document.getElementById('posNotes').value;
                             const paymentStatus = document.querySelector('input[name="posStatusRadio"]:checked').value;
 
-                            if (!methodId && paymentStatus === 'PAID') {
+                            if (!methodId && paymentStatus === 'PAID' && (!isCheckout || balanceDueUsd > 0.01)) {
                                 UI.showToast('Por favor seleccione una Forma de Pago.', 'warning');
                                 return;
                             }
@@ -1146,6 +1292,20 @@ export const ViewsHotel = {
             });
 
             setTimeout(() => {
+                const btnOpenQr = document.getElementById('btnModalOpenGuestQr');
+                if (btnOpenQr && booking.guest_token) {
+                    btnOpenQr.onclick = () => {
+                        QRService.openPassModal({
+                            hotel: State.getHotel(),
+                            token: booking.guest_token,
+                            guestName: booking.guest_name,
+                            guestPhone: booking.guest_phone,
+                            roomNumber: booking.room_number,
+                            checkInDate: booking.check_in_date,
+                            checkOutDate: booking.check_out_date
+                        });
+                    };
+                }
                 const selectEl = document.getElementById('posMethodSelect');
                 const detailsBox = document.getElementById('posMethodDetailsBox');
                 const detailsText = document.getElementById('posMethodDetailsText');
@@ -1158,7 +1318,7 @@ export const ViewsHotel = {
                             const details = selected.getAttribute('data-details');
                             const reqval = Number(selected.getAttribute('data-reqval')) === 1;
 
-                            detailsText.innerHTML = `<strong>${bank ? bank + ': ' : ''}</strong>${details || 'Sin detalles extra'}<br>${reqval ? '⚠️ Note: Las transferencias en esta opción quedan sujetas a aprobación por Administración.' : '✅ Pago validado automáticamente.'}`;
+                            detailsText.innerHTML = `<strong>${bank ? bank + ': ' : ''}</strong>${details || 'Sin detalles extra'}<br>${reqval ? '<i class="bi bi-shield-exclamation me-1 text-warning"></i>Nota: Las transferencias en esta opción quedan sujetas a aprobación por Administración.' : '<i class="bi bi-check-circle-fill me-1 text-success"></i>Pago validado automáticamente.'}`;
                             detailsBox.classList.remove('d-none');
                         } else {
                             detailsBox.classList.add('d-none');
@@ -1183,7 +1343,7 @@ export const ViewsHotel = {
 
         const renderModalBody = () => {
             UI.showModal({
-                title: '💳 Configuración de Formas y Medios de Pago del Hotel',
+                title: 'Configuración de Formas y Medios de Pago del Hotel',
                 bodyHtml: `
                     <div class="card border-0 bg-light p-3 mb-4 rounded-3">
                         <h6 class="fw-bold text-primary mb-2"><i class="bi bi-plus-circle-fill me-1"></i>Agregar Nueva Forma de Pago</h6>
@@ -1219,7 +1379,7 @@ export const ViewsHotel = {
                             <div class="form-check form-switch mb-3">
                                 <input class="form-check-input" type="checkbox" id="pmRequiresAdmin" checked>
                                 <label class="form-check-label fw-semibold small" for="pmRequiresAdmin">
-                                    🔒 Requiere Validación por Administración (Los pagos de Recepción quedarán en PENDING_VALIDATION hasta ser auditados)
+                                    <i class="bi bi-shield-lock me-1 text-primary"></i>Requiere Validación por Administración (Los pagos de Recepción quedarán en PENDING_VALIDATION hasta ser auditados)
                                 </label>
                             </div>
                             <button type="button" class="btn btn-primary btn-sm w-100 fw-bold" id="btnSavePaymentMethod">
@@ -1348,18 +1508,24 @@ export const ViewsHotel = {
                 });
 
                 document.querySelectorAll('.btn-delete-pm').forEach(btn => {
-                    btn.onclick = async () => {
+                    btn.onclick = () => {
                         const id = btn.getAttribute('data-id');
-                        if (confirm('¿Está seguro de eliminar esta forma de pago?')) {
-                            try {
-                                await API.delete('/payment-methods?id=' + id);
-                                UI.showToast('Forma de pago eliminada.', 'success');
-                                methods = await API.get('/payment-methods');
-                                renderModalBody();
-                            } catch (err) {
-                                UI.showToast(err.message, 'danger');
+                        UI.confirm({
+                            title: 'Eliminar Forma de Pago',
+                            message: '¿Está seguro de eliminar esta forma de pago del establecimiento?',
+                            confirmText: 'Sí, Eliminar',
+                            confirmBtnClass: 'btn-danger',
+                            onConfirm: async () => {
+                                try {
+                                    await API.delete('/payment-methods?id=' + id);
+                                    UI.showToast('Forma de pago eliminada.', 'success');
+                                    methods = await API.get('/payment-methods');
+                                    renderModalBody();
+                                } catch (err) {
+                                    UI.showToast(err.message, 'danger');
+                                }
                             }
-                        }
+                        });
                     };
                 });
             }, 100);
@@ -1379,7 +1545,7 @@ export const ViewsHotel = {
 
         const renderAuditBody = () => {
             UI.showModal({
-                title: '🛡️ Panel Auditoría de Pagos y Transferencias',
+                title: 'Panel Auditoría de Pagos y Transferencias',
                 bodyHtml: `
                     <div class="alert alert-warning small mb-3">
                         <i class="bi bi-exclamation-triangle-fill me-1"></i>
@@ -1421,10 +1587,10 @@ export const ViewsHotel = {
                                         </td>
                                         <td class="text-end">
                                             <button class="btn btn-xs btn-success btn-validate-pay me-1" data-id="${p.id}">
-                                                <i class="bi bi-check-lg me-1"></i>Validar 🟢
+                                                <i class="bi bi-check-lg me-1"></i>Validar
                                             </button>
                                             <button class="btn btn-xs btn-outline-danger btn-reject-pay" data-id="${p.id}">
-                                                <i class="bi bi-x-lg me-1"></i>Rechazar 🔴
+                                                <i class="bi bi-x-lg me-1"></i>Rechazar
                                             </button>
                                         </td>
                                     </tr>
@@ -1444,7 +1610,7 @@ export const ViewsHotel = {
                         const paymentId = btn.getAttribute('data-id');
                         try {
                             await API.put('/guest-payments', { paymentId, action: 'validate' });
-                            UI.showToast('Pago validado y aprobado exitosamente 🟢', 'success');
+                            UI.showToast('Pago validado y aprobado exitosamente.', 'success');
                             payments = await API.get('/guest-payments?status=PENDING_VALIDATION');
                             renderAuditBody();
                         } catch (err) {
@@ -1458,7 +1624,7 @@ export const ViewsHotel = {
                         const paymentId = btn.getAttribute('data-id');
                         try {
                             await API.put('/guest-payments', { paymentId, action: 'reject' });
-                            UI.showToast('Pago marcado como rechazado 🔴', 'warning');
+                            UI.showToast('Pago marcado como rechazado.', 'warning');
                             payments = await API.get('/guest-payments?status=PENDING_VALIDATION');
                             renderAuditBody();
                         } catch (err) {
@@ -1474,10 +1640,23 @@ export const ViewsHotel = {
 
     // 2. VISTA DE LIMPIEZA PARA MUCAMAS Y PERSONAL DE ASEO
     async renderLimpieza(container) {
-        container.innerHTML = `<div class="text-center py-5"><div class="spinner-border text-warning" role="status"></div><p class="mt-2">Cargando Panel de Limpieza...</p></div>`;
+        const boot = State.getBootstrap();
+        if (!boot || !boot.rooms) {
+            container.innerHTML = `
+                <div class="row g-4" aria-busy="true">
+                    ${[1, 2, 3].map(() => `<div class="col-12 col-md-4"><div class="skeleton-card"><div class="skeleton-line mb-3" style="height: 24px; width: 60%;"></div><div class="skeleton-line" style="height: 44px; width: 100%;"></div></div></div>`).join('')}
+                </div>
+            `;
+        }
 
         try {
-            const data = await API.get('/rooms');
+            let data;
+            if (boot && boot.rooms) {
+                data = boot;
+                State.invalidateCache();
+            } else {
+                data = await API.get('/rooms');
+            }
             const cleaningRooms = (data.rooms || []).filter(r => r.status === 'CLEANING');
 
             let html = `
@@ -1505,7 +1684,7 @@ export const ViewsHotel = {
                         <div class="col-12 col-md-6 col-lg-4">
                             <div class="card border-warning shadow-sm rounded-4 h-100 p-4">
                                 <div class="d-flex justify-content-between align-items-center mb-3">
-                                    <h2 class="fw-bold mb-0 text-dark">Habitación ${room.room_number}</h2>
+                                    <h3 class="h2 fw-bold mb-0">Habitación ${room.room_number}</h3>
                                     <span class="badge bg-warning text-dark fs-6"><i class="bi bi-brush me-1"></i>Pendiente Aseo</span>
                                 </div>
                                 <p class="text-muted mb-3"><i class="bi bi-info-circle me-1"></i>${room.notes || 'Habitación desocupada lista para aseo profundo y cambio de sábanas.'}</p>
@@ -1528,7 +1707,7 @@ export const ViewsHotel = {
                         btn.disabled = true;
                         btn.innerHTML = `<span class="spinner-border spinner-border-sm me-2"></span>Confirmando...`;
                         await API.put('/rooms/status', { roomId, status: 'AVAILABLE' });
-                        UI.showToast(`Habitación ${roomId} lista y disponible ✨`, 'success');
+                        UI.showToast(`Habitación lista y disponible`, 'success');
                         this.renderLimpieza(container);
                     } catch (e) {
                         UI.showToast(e.message, 'danger');
@@ -1543,12 +1722,12 @@ export const ViewsHotel = {
 
     // 3. CONTROL DE RESERVAS Y HUÉSPEDES
     async renderReservas(container) {
-        container.innerHTML = `<div class="text-center py-5"><div class="spinner-border text-primary"></div></div>`;
+        container.innerHTML = `<div class="surface-card p-4" aria-busy="true"><div class="skeleton-line mb-3" style="height: 28px; width: 250px;"></div><div class="skeleton-line mb-2" style="height: 18px; width: 100%;"></div><div class="skeleton-line" style="height: 18px; width: 90%;"></div></div>`;
 
         try {
-            const bookings = await API.get('/bookings');
-            const roomsData = await API.get('/rooms');
-            const rooms = roomsData.rooms || [];
+            const data = await API.get('/rooms?include=bookings');
+            const bookings = data.bookings || [];
+            const rooms = data.rooms || [];
 
             let html = `
                 <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
@@ -1569,8 +1748,8 @@ export const ViewsHotel = {
                                         <th>Habitación</th>
                                         <th>Entrada</th>
                                         <th>Salida</th>
-                                        <th>Monto Total</th>
-                                        <th>Depósito</th>
+                                        <th>Acumulado (Est. + Cons.)</th>
+                                        <th>Abono</th>
                                         <th>Estado</th>
                                         <th class="text-end">Acciones</th>
                                     </tr>
@@ -1585,6 +1764,8 @@ export const ViewsHotel = {
                     const statusBadge = b.status === 'CHECKED_IN' ? '<span class="badge bg-success">Ocupada (In)</span>' :
                                         b.status === 'RESERVED' ? '<span class="badge bg-primary">Reservada</span>' :
                                         b.status === 'CHECKED_OUT' ? '<span class="badge bg-secondary">Check-out (Out)</span>' : '<span class="badge bg-danger">Cancelada</span>';
+                    const expUsd = Number(b.total_expenses_usd || 0);
+                    const grossUsd = Number(b.total_amount_usd || 0) + expUsd;
 
                     html += `
                         <tr>
@@ -1598,10 +1779,24 @@ export const ViewsHotel = {
                             </td>
                             <td>${b.check_in_date}</td>
                             <td>${b.check_out_date}</td>
-                            <td class="fw-bold text-primary">$${Number(b.total_amount_usd).toFixed(2)} USD</td>
-                            <td>$${Number(b.deposit_usd || 0).toFixed(2)} USD</td>
+                            <td class="font-mono-num">
+                                <strong class="text-primary d-block">$${grossUsd.toFixed(2)} USD</strong>
+                                ${expUsd > 0 ? `<small class="text-muted">Incluye $${expUsd.toFixed(2)} consumos</small>` : ''}
+                            </td>
+                            <td class="font-mono-num">$${Number(b.deposit_usd || 0).toFixed(2)} USD</td>
                             <td>${statusBadge}</td>
                             <td class="text-end">
+                                ${b.guest_token && b.status !== 'CANCELLED' ? `
+                                    <button class="btn btn-sm btn-outline-success btn-res-guest-pass me-1"
+                                        data-token="${b.guest_token}"
+                                        data-guest="${b.guest_name || ''}"
+                                        data-phone="${b.guest_phone || ''}"
+                                        data-room="${b.room_number}"
+                                        data-checkin="${b.check_in_date || ''}"
+                                        data-checkout="${b.check_out_date || ''}">
+                                        <i class="bi bi-qr-code me-1"></i>QR / WA
+                                    </button>
+                                ` : ''}
                                 ${b.status === 'CHECKED_IN' ? `
                                     <button class="btn btn-sm btn-outline-danger btn-checkout" data-id="${b.id}">
                                         <i class="bi bi-door-closed me-1"></i>Check-out
@@ -1694,6 +1889,30 @@ export const ViewsHotel = {
                         }
                     });
                 };
+            });
+
+            // Guest Pass / QR / WhatsApp buttons
+            container.querySelectorAll('.btn-res-guest-pass').forEach(btn => {
+                btn.onclick = () => {
+                    QRService.openPassModal({
+                        hotel: State.getHotel(),
+                        token: btn.getAttribute('data-token'),
+                        guestName: btn.getAttribute('data-guest'),
+                        guestPhone: btn.getAttribute('data-phone'),
+                        roomNumber: btn.getAttribute('data-room'),
+                        checkInDate: btn.getAttribute('data-checkin'),
+                        checkOutDate: btn.getAttribute('data-checkout')
+                    });
+                };
+            });
+
+            LiveSync.watchAdmin({
+                viewKey: 'reservas',
+                onUpdate: () => {
+                    if (window.location.hash === '#reservas' || window.location.hash === '#huespedes') {
+                        this.renderReservas(container);
+                    }
+                }
             });
         } catch (err) {
             container.innerHTML = `<div class="alert alert-danger">${err.message}</div>`;
@@ -1837,9 +2056,25 @@ export const ViewsHotel = {
                     isCheckInImmediate
                 });
 
+                const roomNumOpt = roomSelect.options[roomSelect.selectedIndex];
+                const roomNumLabel = roomNumOpt ? roomNumOpt.textContent.split('(')[0].replace('Hab.', '').trim() : '';
+
                 UI.showToast(bookingRes.message, 'success');
                 bootstrap.Modal.getInstance(document.getElementById('dynamicModal')).hide();
-                this.renderReservas(container);
+                await this.renderReservas(container);
+                if (bookingRes && bookingRes.guestToken) {
+                    setTimeout(() => {
+                        QRService.openPassModal({
+                            hotel: State.getHotel(),
+                            token: bookingRes.guestToken,
+                            guestName: fullName,
+                            guestPhone: phone,
+                            roomNumber: roomNumLabel,
+                            checkInDate,
+                            checkOutDate
+                        });
+                    }, 260);
+                }
             } catch (e) {
                 UI.showToast(e.message, 'danger');
             }
@@ -1848,19 +2083,29 @@ export const ViewsHotel = {
 
     // 4. CONSUMOS Y CARGOS A LA HABITACIÓN
     async renderConsumos(container) {
-        container.innerHTML = `<div class="text-center py-5"><div class="spinner-border text-primary"></div></div>`;
+        container.innerHTML = `<div class="surface-card p-4" aria-busy="true"><div class="skeleton-line mb-3" style="height: 26px; width: 240px;"></div><div class="skeleton-line mb-2" style="height: 18px; width: 100%;"></div><div class="skeleton-line" style="height: 18px; width: 85%;"></div></div>`;
 
         try {
-            const expenses = await API.get('/expenses');
-            const bookings = await API.get('/bookings?status=CHECKED_IN');
-            const deptsData = await API.get('/departments');
+            const [expenses, bookings, deptsData] = await Promise.all([
+                API.get('/expenses'),
+                API.get('/bookings?status=CHECKED_IN'),
+                API.get('/departments')
+            ]);
             const depts = deptsData.departments || [];
+
+            const totalConsumosUsd = expenses.reduce((acc, e) => acc + Number(e.amount_usd || 0), 0);
+            const bcvRate = Number(State.getBcvRate()?.promedio || 40.0);
 
             let html = `
                 <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
                     <div>
-                        <h2 class="fw-bold mb-1"><i class="bi bi-receipt text-primary me-2"></i>Consumos y Cargos Extras</h2>
-                        <p class="text-muted mb-0">Registro de restaurant, bar, lavandería y excursiones cargados a habitaciones</p>
+                        <div class="d-flex align-items-center gap-2 flex-wrap mb-1">
+                            <h2 class="fw-bold mb-0"><i class="bi bi-receipt text-primary me-2"></i>Consumos y Cargos Extras</h2>
+                            <span class="badge bg-success-subtle text-success border border-success-subtle d-inline-flex align-items-center gap-1">
+                                <span class="rounded-circle bg-success d-inline-block" style="width:7px;height:7px;"></span>Escuchando en vivo
+                            </span>
+                        </div>
+                        <p class="text-muted mb-0">Total acumulado en cargos POS: <strong class="font-mono-num text-dark">$${totalConsumosUsd.toFixed(2)} USD</strong> (Bs. ${(totalConsumosUsd * bcvRate).toFixed(2)})</p>
                     </div>
                     <button class="btn btn-primary" id="btnAddExpense"><i class="bi bi-plus-lg me-1"></i>Cargar Consumo a Habitación</button>
                 </div>
@@ -1975,6 +2220,15 @@ export const ViewsHotel = {
                     };
                 };
             }
+
+            LiveSync.watchAdmin({
+                viewKey: 'consumos',
+                onUpdate: () => {
+                    if (window.location.hash === '#consumos') {
+                        this.renderConsumos(container);
+                    }
+                }
+            });
         } catch (err) {
             container.innerHTML = `<div class="alert alert-danger">${err.message}</div>`;
         }
@@ -1982,18 +2236,19 @@ export const ViewsHotel = {
 
     // 5. FACTURACIÓN E IMPRESIÓN PDF CON TASA BCV Y GESTIÓN DE CRÉDITOS
     async renderFacturacion(container) {
-        container.innerHTML = `<div class="text-center py-5"><div class="spinner-border text-primary"></div><p class="mt-2">Cargando Facturación e Historial...</p></div>`;
+        container.innerHTML = `<div class="surface-card p-4" aria-busy="true"><div class="skeleton-line mb-3" style="height: 28px; width: 280px;"></div><div class="skeleton-line mb-2" style="height: 18px; width: 100%;"></div><div class="skeleton-line" style="height: 18px; width: 92%;"></div></div>`;
+        PDFService.preload();
 
         try {
-            const invoices = await API.get('/billing/invoices');
+            const [invoices, freshHotel] = await Promise.all([
+                API.get('/billing/invoices'),
+                API.get('/hotels').catch(() => null)
+            ]);
             let hotel = State.getHotel();
-            try {
-                const freshHotel = await API.get('/hotels');
-                if (freshHotel && freshHotel.id) {
-                    hotel = freshHotel;
-                    State.setHotel(freshHotel);
-                }
-            } catch (e) {}
+            if (freshHotel && freshHotel.id) {
+                hotel = freshHotel;
+                State.setHotel(freshHotel);
+            }
 
             const invoicesMap = {};
             invoices.forEach(inv => { invoicesMap[inv.id] = inv; });
@@ -2020,11 +2275,11 @@ export const ViewsHotel = {
                             </div>
                             <div class="col-md-4 col-lg-3">
                                 <select id="invoiceStatusFilter" class="form-select">
-                                    <option value="ALL">🔍 Todos los Estatus</option>
-                                    <option value="PAID">🟢 Pagados</option>
-                                    <option value="CREDIT">🟡 Crédito Pendiente</option>
-                                    <option value="VOIDED">🔴 Anuladas</option>
-                                    <option value="REFUNDED">🟣 Devolución</option>
+                                    <option value="ALL">Todos los Estatus</option>
+                                    <option value="PAID">Pagados</option>
+                                    <option value="CREDIT">Crédito Pendiente</option>
+                                    <option value="VOIDED">Anuladas</option>
+                                    <option value="REFUNDED">Devolución</option>
                                 </select>
                             </div>
                             <div class="col-md-2 col-lg-2 text-end">
@@ -2155,7 +2410,7 @@ export const ViewsHotel = {
                             };
 
                             await PDFService.generateInvoicePDF(hotel || { name: 'Hotel' }, booking, inv, expenses);
-                            UI.showToast('PDF Comprobante generado correctamente 📄', 'success');
+                            UI.showToast('PDF Comprobante generado correctamente.', 'success');
                         } catch (err) {
                             UI.showToast('Error al generar PDF: ' + err.message, 'danger');
                         } finally {
@@ -2173,7 +2428,7 @@ export const ViewsHotel = {
                         if (!inv) return;
 
                         UI.showModal({
-                            title: '💳 Liquidar Factura con Línea de Crédito',
+                            title: 'Liquidar Factura con Línea de Crédito',
                             bodyHtml: `
                                 <p><strong>Factura:</strong> ${inv.invoice_number}</p>
                                 <p><strong>Huésped:</strong> ${inv.guest_name}</p>
@@ -2186,13 +2441,13 @@ export const ViewsHotel = {
                             footerButtons: [
                                 { text: 'Cancelar', class: 'btn-secondary', dismiss: true },
                                 {
-                                    text: 'Marcar Factura como PAGADA 🟢',
+                                    text: '<i class="bi bi-check-circle me-1"></i>Marcar Factura como PAGADA',
                                     class: 'btn-success fw-bold',
                                     onClick: async () => {
                                         const notes = document.getElementById('payInvNotes').value;
                                         try {
                                             await API.put('/billing/invoices', { invoiceId: inv.id, paymentStatus: 'PAID', notes });
-                                            UI.showToast('Factura marcada como PAGADA exitosamente 🟢', 'success');
+                                            UI.showToast('Factura marcada como PAGADA exitosamente.', 'success');
                                             bootstrap.Modal.getInstance(document.getElementById('dynamicModal')).hide();
                                             this.renderFacturacion(container);
                                         } catch (err) {
@@ -2213,7 +2468,7 @@ export const ViewsHotel = {
                         if (!inv) return;
 
                         UI.showModal({
-                            title: '⚠️ Anular Factura',
+                            title: 'Anular Factura',
                             bodyHtml: `
                                 <p>¿Está seguro de anular la factura <strong>${inv.invoice_number}</strong> de <strong>${inv.guest_name}</strong>?</p>
                                 <div class="mb-3">
@@ -2224,7 +2479,7 @@ export const ViewsHotel = {
                             footerButtons: [
                                 { text: 'Cancelar', class: 'btn-secondary', dismiss: true },
                                 {
-                                    text: 'Confirmar Anulación 🔴',
+                                    text: '<i class="bi bi-x-octagon me-1"></i>Confirmar Anulación',
                                     class: 'btn-danger fw-bold',
                                     onClick: async () => {
                                         const notes = document.getElementById('voidInvNotes').value;
@@ -2251,7 +2506,7 @@ export const ViewsHotel = {
                         if (!inv) return;
 
                         UI.showModal({
-                            title: '🟣 Procesar Devolución / Nota de Crédito',
+                            title: 'Procesar Devolución / Nota de Crédito',
                             bodyHtml: `
                                 <p><strong>Factura:</strong> ${inv.invoice_number}</p>
                                 <p><strong>Huésped:</strong> ${inv.guest_name}</p>
@@ -2264,7 +2519,7 @@ export const ViewsHotel = {
                             footerButtons: [
                                 { text: 'Cancelar', class: 'btn-secondary', dismiss: true },
                                 {
-                                    text: 'Emitir Devolución 🟣',
+                                    text: '<i class="bi bi-arrow-return-left me-1"></i>Emitir Devolución',
                                     class: 'btn-primary fw-bold',
                                     onClick: async () => {
                                         const notes = document.getElementById('refundInvNotes').value;
@@ -2291,12 +2546,12 @@ export const ViewsHotel = {
                         if (!inv) return;
 
                         UI.showModal({
-                            title: '🗑️ Eliminar Factura Permanentemente',
+                            title: 'Eliminar Factura Permanentemente',
                             bodyHtml: `<p class="text-danger fw-bold">Esta acción eliminará el registro de la factura ${inv.invoice_number} de forma irreversible. ¿Desea continuar?</p>`,
                             footerButtons: [
                                 { text: 'Cancelar', class: 'btn-secondary', dismiss: true },
                                 {
-                                    text: 'Eliminar Factura 🗑️',
+                                    text: '<i class="bi bi-trash3 me-1"></i>Eliminar Factura',
                                     class: 'btn-danger fw-bold',
                                     onClick: async () => {
                                         try {
@@ -2340,6 +2595,15 @@ export const ViewsHotel = {
 
             // Initial render
             renderInvoicesList(invoices);
+
+            LiveSync.watchAdmin({
+                viewKey: 'facturacion',
+                onUpdate: () => {
+                    if (window.location.hash === '#facturacion') {
+                        this.renderFacturacion(container);
+                    }
+                }
+            });
 
         } catch (err) {
             container.innerHTML = `<div class="alert alert-danger">${err.message}</div>`;
@@ -2804,8 +3068,8 @@ export const ViewsHotel = {
                     { type: 'PISCINA', label: 'Piscina' },
                     { type: 'PLAYA', label: 'Playa' },
                     { type: 'HOUSEKEEPING', label: 'Mucamas' },
-                    { type: 'SUBSCRIPCION', label: '⭐ Membresía / Suscripción' },
-                    { type: 'FACTURACION_ADMIN', label: '🧾 Facturación (Anulación/Devolución)' }
+                    { type: 'SUBSCRIPCION', label: '<i class="bi bi-award me-1 text-warning"></i>Membresía / Suscripción' },
+                    { type: 'FACTURACION_ADMIN', label: '<i class="bi bi-receipt-cutoff me-1 text-primary"></i>Facturación (Anulación/Devolución)' }
                 ].map(s => `
                     <div class="col-6 col-md-4">
                         <div class="form-check">
@@ -3019,8 +3283,8 @@ export const ViewsHotel = {
             { type: 'VEHICULOS', label: 'Rústicos 4x4' },
             { type: 'EVENTOS', label: 'Eventos' },
             { type: 'HOUSEKEEPING', label: 'Mucamas' },
-            { type: 'SUBSCRIPCION', label: '⭐ Membresía / Suscripción' },
-            { type: 'FACTURACION_ADMIN', label: '🧾 Facturación (Anulación/Devolución)' }
+            { type: 'SUBSCRIPCION', label: '<i class="bi bi-award me-1 text-warning"></i>Membresía / Suscripción' },
+            { type: 'FACTURACION_ADMIN', label: '<i class="bi bi-receipt-cutoff me-1 text-primary"></i>Facturación (Anulación/Devolución)' }
         ].map(s => `
             <div class="col-6 col-md-4">
                 <div class="form-check">
@@ -3104,23 +3368,60 @@ export const ViewsHotel = {
         };
     },
 
-    // 7. CONFIGURACIÓN DEL PERFIL Y MARCA DEL HOTEL
+    // 7. CONFIGURACIÓN DEL PERFIL, OFERTA PÚBLICA Y MARCA DEL HOTEL
     async renderAjustes(container) {
-        const hotel = State.getHotel();
+        container.innerHTML = `<div class="surface-card p-4" aria-busy="true"><div class="skeleton-line mb-3" style="height: 28px; width: 260px;"></div><div class="skeleton-line mb-2" style="height: 18px; width: 100%;"></div><div class="skeleton-line" style="height: 18px; width: 85%;"></div></div>`;
+
+        let hotel = State.getHotel() || {};
+        try {
+            const fresh = await API.get('/hotels');
+            if (fresh && fresh.id) {
+                hotel = fresh;
+                State.setHotel(fresh);
+            }
+        } catch (e) {}
+
+        let parsedServices = [];
+        try {
+            const s = hotel.public_services ? JSON.parse(hotel.public_services) : [];
+            if (Array.isArray(s)) parsedServices = s;
+        } catch (e) {}
+
+        let parsedSocial = {};
+        try {
+            parsedSocial = hotel.social_links ? JSON.parse(hotel.social_links) || {} : {};
+        } catch (e) {}
+
+        const PUBLIC_SERVICE_OPTIONS = [
+            'Restaurante', 'Bar & Coctelería', 'Piscina', 'Playa / Club de Playa',
+            'WiFi Alta Velocidad', 'Spa & Masajes', 'Tours y Lanchas', 'Taxis / Traslados',
+            'Estacionamiento Privado', 'Aire Acondicionado', 'Desayuno Incluido',
+            'Gimnasio', 'Canchas de Pádel', 'Salón de Eventos', 'Guardería Infantil', 'Pet Friendly'
+        ];
+
+        const serviceCheckboxesHtml = PUBLIC_SERVICE_OPTIONS.map((svc, idx) => `
+            <div class="col-6 col-md-4">
+                <div class="form-check">
+                    <input class="form-check-input chk-public-service" type="checkbox" value="${svc}" id="pubSvc_${idx}" ${parsedServices.includes(svc) ? 'checked' : ''}>
+                    <label class="form-check-label small" for="pubSvc_${idx}">${svc}</label>
+                </div>
+            </div>
+        `).join('');
 
         container.innerHTML = `
-            <div class="d-flex justify-content-between align-items-center mb-4">
+            <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
                 <div>
-                    <h2 class="fw-bold mb-1"><i class="bi bi-gear-wide-connected text-primary me-2"></i>Perfil y Marca del Hotel</h2>
-                    <p class="text-muted mb-0">Carga de logotipo corporativo a Cloudflare R2, RIF y paleta de colores</p>
+                    <h2 class="fw-bold mb-1"><i class="bi bi-gear-wide-connected text-primary me-2"></i>Perfil, Oferta Pública y Marca del Hotel</h2>
+                    <p class="text-muted mb-0">Configura tu logotipo, vitrina para el buscador "Busca un Hotel" y cabecera fiscal PDF</p>
                 </div>
+                <a href="#busca-un-hotel" class="btn btn-sm btn-outline-primary"><i class="bi bi-eye me-1"></i>Ver en Busca un Hotel</a>
             </div>
 
             <div class="row g-4">
                 <div class="col-md-4">
-                    <div class="card border-0 shadow-sm text-center p-4">
+                    <div class="card surface-card text-center p-4">
                         <div class="mb-3">
-                            <img id="hotelLogoPreview" src="${hotel.logo_url || 'img/logo.png'}" class="img-fluid rounded border p-2" style="max-height: 150px; object-fit: contain;">
+                            <img id="hotelLogoPreview" src="${hotel.logo_url || '/img/logo.svg'}" alt="Logotipo del establecimiento" class="img-fluid rounded border p-2 bg-white" style="max-height: 150px; object-fit: contain;">
                         </div>
                         <label class="btn btn-outline-primary w-100">
                             <i class="bi bi-cloud-upload me-1"></i>Cambiar Logo (Cloudflare R2)
@@ -3131,40 +3432,51 @@ export const ViewsHotel = {
                 </div>
 
                 <div class="col-md-8">
-                    <div class="card border-0 shadow-sm p-4">
+                    <div class="card surface-card p-4">
                         <form id="formHotelProfile">
+                            <h5 class="fw-bold text-primary mb-3"><i class="bi bi-building me-2"></i>Identidad Comercial &amp; Horarios</h5>
                             <div class="mb-3">
-                                <label class="form-label">Nombre Comercial del Hotel / Posada</label>
+                                <label for="profName" class="form-label fw-semibold">Nombre Comercial del Hotel / Posada</label>
                                 <input type="text" class="form-control" id="profName" value="${hotel.name || ''}" required>
                             </div>
                             <div class="row g-2 mb-3">
-                                <div class="col-6">
-                                    <label class="form-label">RIF Fiscal</label>
+                                <div class="col-md-4">
+                                    <label for="profRif" class="form-label">RIF Fiscal</label>
                                     <input type="text" class="form-control" id="profRif" value="${hotel.rif || ''}" required>
                                 </div>
-                                <div class="col-6">
-                                    <label class="form-label">Teléfono de Contacto</label>
+                                <div class="col-md-4">
+                                    <label for="profPhone" class="form-label">Teléfono Principal</label>
                                     <input type="text" class="form-control" id="profPhone" value="${hotel.phone || ''}">
                                 </div>
+                                <div class="col-md-4">
+                                    <label for="profWhatsapp" class="form-label">WhatsApp Reservas</label>
+                                    <input type="text" class="form-control" id="profWhatsapp" value="${hotel.whatsapp || hotel.phone || ''}" placeholder="+584141234567">
+                                </div>
                             </div>
-                            <div class="mb-3">
-                                <label class="form-label">Dirección Física</label>
-                                <input type="text" class="form-control" id="profAddress" value="${hotel.address || ''}">
+                            <div class="row g-2 mb-3">
+                                <div class="col-md-5">
+                                    <label for="profCityState" class="form-label">Ciudad / Estado / Zona Turística</label>
+                                    <input type="text" class="form-control" id="profCityState" value="${hotel.city_state || ''}" placeholder="Ej: Choroní, Aragua / Margarita, Nueva Esparta">
+                                </div>
+                                <div class="col-md-7">
+                                    <label for="profAddress" class="form-label">Dirección Física</label>
+                                    <input type="text" class="form-control" id="profAddress" value="${hotel.address || ''}">
+                                </div>
                             </div>
                             <div class="row g-2 mb-3">
                                 <div class="col-6">
-                                    <label class="form-label"><i class="bi bi-clock me-1 text-primary"></i>Hora Específica de Check-In</label>
+                                    <label for="profCheckIn" class="form-label"><i class="bi bi-clock me-1 text-primary"></i>Hora de Check-In</label>
                                     <input type="time" class="form-control" id="profCheckIn" value="${hotel.check_in_time || '15:00'}" required>
                                 </div>
                                 <div class="col-6">
-                                    <label class="form-label"><i class="bi bi-clock-history me-1 text-danger"></i>Hora Específica de Check-Out</label>
+                                    <label for="profCheckOut" class="form-label"><i class="bi bi-clock-history me-1 text-danger"></i>Hora de Check-Out</label>
                                     <input type="time" class="form-control" id="profCheckOut" value="${hotel.check_out_time || '12:00'}" required>
                                 </div>
                             </div>
                             <div class="row g-2 mb-3">
                                 <div class="col-6">
-                                    <label class="form-label">Color Primario de Marca</label>
-                                    <input type="color" class="form-control form-control-color w-100" id="profColor" value="${hotel.primary_color || '#0d6efd'}">
+                                    <label for="profColor" class="form-label">Color Primario (PDF y Acento)</label>
+                                    <input type="color" class="form-control form-control-color w-100" id="profColor" value="${hotel.primary_color || '#0F4C4C'}">
                                 </div>
                                 <div class="col-6 d-flex align-items-end">
                                     <div class="form-check form-switch mb-2">
@@ -3175,39 +3487,69 @@ export const ViewsHotel = {
                             </div>
 
                             <hr class="my-4">
+                            <h5 class="fw-bold text-primary mb-2"><i class="bi bi-search-heart me-2"></i>Vitrina Pública y Oferta de Valor (Portal "Busca un Hotel")</h5>
+                            <p class="small text-muted mb-3">Esta información será visible en tiempo real cuando viajeros busquen alojamientos en la página principal.</p>
+
+                            <div class="mb-3">
+                                <label for="profTagline" class="form-label fw-bold">Eslogan / Propuesta de Valor Corta</label>
+                                <input type="text" class="form-control" id="profTagline" value="${hotel.public_tagline || ''}" placeholder="Ej: Posada frente al mar con piscina infinity, desayuno incluido y traslados">
+                            </div>
+                            <div class="mb-3">
+                                <label for="profPublicDesc" class="form-label fw-bold">Descripción de Alojamiento y Experiencias</label>
+                                <textarea class="form-control" id="profPublicDesc" rows="3" placeholder="Describe tus habitaciones, ambiente, ubicación cercana a playas o atractivos y promociones vigentes...">${hotel.public_description || ''}</textarea>
+                            </div>
+                            <div class="row g-2 mb-3">
+                                <div class="col-md-6">
+                                    <label for="profInstagram" class="form-label">Instagram</label>
+                                    <input type="text" class="form-control" id="profInstagram" value="${parsedSocial.instagram || ''}" placeholder="@miposadave">
+                                </div>
+                                <div class="col-md-6">
+                                    <label for="profWebsite" class="form-label">Sitio Web o Link de Reservas</label>
+                                    <input type="url" class="form-control" id="profWebsite" value="${parsedSocial.website || ''}" placeholder="https://miposada.com.ve">
+                                </div>
+                            </div>
+                            <div class="mb-3">
+                                <span class="form-label fw-bold d-block mb-2">Servicios y Comodidades Visibles para Viajeros</span>
+                                <div class="row g-2 p-3 surface-inset">
+                                    ${serviceCheckboxesHtml}
+                                </div>
+                                <small class="text-muted d-block mt-1">Nota: Las áreas activas creadas en tu hotel (Restaurante, Bar, Spa, Piscina, etc.) también se muestran automáticamente.</small>
+                            </div>
+
+                            <hr class="my-4">
                             <h5 class="fw-bold text-primary mb-3"><i class="bi bi-file-earmark-pdf-fill me-2"></i>Configuración de Comprobantes, Serialización y Cabecera PDF</h5>
-                            
-                            <div class="form-check form-switch mb-3 p-2 bg-light rounded border">
+
+                            <div class="form-check form-switch mb-3 p-2 surface-inset">
                                 <input class="form-check-input ms-0 me-2" type="checkbox" id="profInvShowLogo" ${hotel.invoice_show_logo !== 0 ? 'checked' : ''}>
-                                <label class="form-check-label fw-bold text-dark" for="profInvShowLogo">
-                                    🖼️ Mostrar Logotipo del Hotel en los Comprobantes / Facturas PDF
+                                <label class="form-check-label fw-bold" for="profInvShowLogo">
+                                    <i class="bi bi-image me-1 text-primary"></i>Mostrar Logotipo del Hotel en los Comprobantes / Facturas PDF
                                 </label>
                             </div>
 
                             <div class="row g-2 mb-3">
                                 <div class="col-md-6">
-                                    <label class="form-label fw-bold">Serie / Prefijo de Facturación</label>
+                                    <label for="profInvPrefix" class="form-label fw-bold">Serie / Prefijo de Facturación</label>
                                     <input type="text" class="form-control" id="profInvPrefix" value="${hotel.invoice_prefix || 'FAC-'}" placeholder="Ej: FAC-, SER-A, NE-">
                                     <small class="text-muted">Prefijo impreso al inicio del número de cada comprobante.</small>
                                 </div>
                                 <div class="col-md-6">
-                                    <label class="form-label fw-bold">Próximo Número / Correlativo</label>
+                                    <label for="profInvNextNum" class="form-label fw-bold">Próximo Número / Correlativo</label>
                                     <input type="number" class="form-control" id="profInvNextNum" value="${hotel.invoice_next_number || 1}" min="1">
                                     <small class="text-muted">Próximo número a asignar automáticamente.</small>
                                 </div>
                             </div>
                             <div class="mb-3">
-                                <label class="form-label fw-bold">Cabecera / Subtítulo del PDF</label>
+                                <label for="profInvHeader" class="form-label fw-bold">Cabecera / Subtítulo del PDF</label>
                                 <input type="text" class="form-control" id="profInvHeader" value="${hotel.invoice_header_notes || ''}" placeholder="Ej: COMPROBANTE DE HOSPEDAJE Y FACTURA DE CONSUMOS">
                                 <small class="text-muted">Texto o leyenda superior al lado del logo del hotel.</small>
                             </div>
                             <div class="mb-3">
-                                <label class="form-label fw-bold">Nota al Pie / Leyenda Tributaria o Legal</label>
+                                <label for="profInvFooter" class="form-label fw-bold">Nota al Pie / Leyenda Tributaria o Legal</label>
                                 <textarea class="form-control" id="profInvFooter" rows="2" placeholder="Ej: Valores liquidados a la Tasa Oficial de Cambio emitida por el Banco Central de Venezuela (BCV). Gracias por su preferencia.">${hotel.invoice_footer_notes || ''}</textarea>
                                 <small class="text-muted">Nota impresa en la parte inferior de todas las facturas PDF descargadas.</small>
                             </div>
 
-                            <button type="submit" class="btn btn-primary btn-lg mt-3"><i class="bi bi-save me-1"></i>Guardar Todos los Ajustes</button>
+                            <button type="submit" class="btn btn-primary btn-lg mt-3" id="btnSaveHotelProfile"><i class="bi bi-save me-1"></i>Guardar Todos los Ajustes</button>
                         </form>
                     </div>
                 </div>
@@ -3228,7 +3570,7 @@ export const ViewsHotel = {
 
                 currentLogoUrl = publicUrl;
                 document.getElementById('hotelLogoPreview').src = publicUrl;
-                UI.showToast('Logotipo subido exitosamente a Cloudflare R2 ✨', 'success');
+                UI.showToast('Logotipo subido exitosamente a Cloudflare R2', 'success');
             } catch (err) {
                 UI.showToast(`Error al subir imagen: ${err.message}`, 'danger');
             }
@@ -3237,14 +3579,25 @@ export const ViewsHotel = {
         // Form Submit
         container.querySelector('#formHotelProfile').onsubmit = async (e) => {
             e.preventDefault();
+            const btnSave = document.getElementById('btnSaveHotelProfile');
             const name = document.getElementById('profName').value;
             const rif = document.getElementById('profRif').value;
             const phone = document.getElementById('profPhone').value;
+            const whatsapp = document.getElementById('profWhatsapp').value;
+            const city_state = document.getElementById('profCityState').value;
             const address = document.getElementById('profAddress').value;
             const check_in_time = document.getElementById('profCheckIn').value;
             const check_out_time = document.getElementById('profCheckOut').value;
             const primary_color = document.getElementById('profColor').value;
             const dark_mode = document.getElementById('profDarkMode').checked;
+            const public_tagline = document.getElementById('profTagline').value;
+            const public_description = document.getElementById('profPublicDesc').value;
+            const social_links = {
+                instagram: document.getElementById('profInstagram').value.trim(),
+                website: document.getElementById('profWebsite').value.trim()
+            };
+            const public_services = Array.from(document.querySelectorAll('.chk-public-service:checked')).map(cb => cb.value);
+
             const invoice_prefix = document.getElementById('profInvPrefix').value;
             const invoice_next_number = document.getElementById('profInvNextNum').value;
             const invoice_header_notes = document.getElementById('profInvHeader').value;
@@ -3252,34 +3605,40 @@ export const ViewsHotel = {
             const invoice_show_logo = document.getElementById('profInvShowLogo').checked;
 
             try {
+                btnSave.disabled = true;
                 const updatedHotel = await API.put('/hotels', {
-                    name, rif, phone, address, logo_url: currentLogoUrl, primary_color, dark_mode, check_in_time, check_out_time,
+                    name, rif, phone, whatsapp, city_state, address, logo_url: currentLogoUrl,
+                    primary_color, dark_mode, check_in_time, check_out_time,
+                    public_tagline, public_description, social_links, public_services,
                     invoice_prefix, invoice_next_number, invoice_header_notes, invoice_footer_notes, invoice_show_logo
                 });
                 State.setHotel(updatedHotel);
                 State.toggleDarkMode(dark_mode);
 
-                // Real-time Navbar Brand Logo & Text Update
                 const brandLogo = document.getElementById('navBrandLogo');
                 const brandText = document.getElementById('navBrandText');
                 if (brandLogo && updatedHotel.logo_url) brandLogo.src = updatedHotel.logo_url;
                 if (brandText && updatedHotel.name) brandText.textContent = updatedHotel.name;
 
-                UI.showToast('Perfil y marca del hotel actualizados en tiempo real ✨', 'success');
+                UI.showToast('Perfil, vitrina pública y marca actualizados en tiempo real', 'success');
             } catch (err) {
                 UI.showToast(err.message, 'danger');
+            } finally {
+                btnSave.disabled = false;
             }
         };
     },
 
     // 8. PAGOS DE MEMBRESÍA SAAS POR EL HOTEL
     async renderPagos(container) {
-        container.innerHTML = `<div class="text-center py-5"><div class="spinner-border text-primary"></div></div>`;
+        container.innerHTML = `<div class="surface-card p-4" aria-busy="true"><div class="skeleton-line mb-3" style="height: 26px; width: 250px;"></div><div class="skeleton-line mb-2" style="height: 18px; width: 100%;"></div><div class="skeleton-line" style="height: 18px; width: 80%;"></div></div>`;
 
         try {
-            const payments = await API.get('/admin/payments');
-            const methods = await API.get('/admin/payment-methods');
-            const settings = await API.get('/admin/settings');
+            const [payments, methods, settings] = await Promise.all([
+                API.get('/admin/payments'),
+                API.get('/admin/payment-methods'),
+                API.get('/admin/settings')
+            ]);
 
             const hotel = State.getHotel();
             const monthlyFee = settings.monthly_fee_usd || '20.00';
@@ -3486,11 +3845,20 @@ export const ViewsHotel = {
 
     // 9. VISTA DINÁMICA DE CATÁLOGO Y POS MULTI-DEPARTAMENTO (Restaurante, Bar, Spa, Peluquería, Taxis, Lanchas, etc.)
     async renderServicioPOS(container, serviceType, title, subtitle, iconClass) {
-        container.innerHTML = `<div class="text-center py-5"><div class="spinner-border text-primary"></div></div>`;
+        container.innerHTML = `
+            <div class="row g-3 py-2" aria-busy="true" aria-label="Cargando catálogo de servicios">
+                <div class="col-12"><div class="skeleton-line" style="height:52px;border-radius:12px;"></div></div>
+                <div class="col-md-4"><div class="skeleton-card" style="height:190px;"></div></div>
+                <div class="col-md-4"><div class="skeleton-card" style="height:190px;"></div></div>
+                <div class="col-md-4"><div class="skeleton-card" style="height:190px;"></div></div>
+            </div>
+        `;
 
         try {
-            const catalog = await API.get('/catalog?type=' + serviceType);
-            const bookings = await API.get('/bookings?status=CHECKED_IN');
+            const [catalog, bookings] = await Promise.all([
+                API.get('/catalog?type=' + encodeURIComponent(serviceType)),
+                API.get('/bookings?status=CHECKED_IN')
+            ]);
             const user = State.getUser();
             const isAdmin = user && (user.role === 'HOTEL_ADMIN' || user.role === 'SUPERADMIN');
 
@@ -3597,6 +3965,7 @@ export const ViewsHotel = {
                                             <i class="bi bi-check-circle me-1"></i>Confirmar y Cargar a Cuenta
                                         </button>
                                     </form>
+                                    <div id="posLiveGuestLedgerBox" class="mt-4 d-none"></div>
                                 `}
                             </div>
                         </div>
@@ -3873,6 +4242,56 @@ export const ViewsHotel = {
                 };
             });
 
+            // Live Guest Account Ledger inside POS (Restaurante / Bar / Areas)
+            const posBookingSelect = container.querySelector('#posBookingId');
+            const ledgerBox = container.querySelector('#posLiveGuestLedgerBox');
+
+            const renderPosGuestLedger = async (bookingId) => {
+                if (!ledgerBox) return;
+                if (!bookingId) {
+                    ledgerBox.classList.add('d-none');
+                    ledgerBox.innerHTML = '';
+                    return;
+                }
+                ledgerBox.classList.remove('d-none');
+                ledgerBox.innerHTML = `<div class="surface-inset p-3 small text-muted"><span class="spinner-border spinner-border-sm me-2"></span>Cargando cuenta en vivo de la habitación...</div>`;
+                try {
+                    const summary = await API.get(`/bookings/summary?bookingId=${encodeURIComponent(bookingId)}`);
+                    const fin = summary.financials || {};
+                    const recentExp = (summary.expenses || []).slice(0, 5);
+                    ledgerBox.innerHTML = `
+                        <div class="surface-inset p-3">
+                            <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-1">
+                                <span class="small fw-bold text-primary text-uppercase"><i class="bi bi-broadcast me-1"></i>Cuenta en Vivo · Hab. ${summary.booking.room_number}</span>
+                                <span class="badge bg-primary font-mono-num">Saldo: $${Number(fin.saldoPendienteUsd || 0).toFixed(2)} USD</span>
+                            </div>
+                            <div class="d-flex justify-content-between small text-muted mb-2 font-mono-num">
+                                <span>Hospedaje: $${Number(fin.hospedajeUsd || 0).toFixed(2)}</span>
+                                <span>Consumos: $${Number(fin.consumosUsd || 0).toFixed(2)}</span>
+                                <span>Abonos: -$${Number(fin.totalAbonadoUsd || 0).toFixed(2)}</span>
+                            </div>
+                            ${recentExp.length > 0 ? `
+                                <div class="border-top pt-2 mt-2 small">
+                                    <div class="text-muted fw-semibold mb-1">Últimos cargos a la habitación:</div>
+                                    ${recentExp.map(e => `
+                                        <div class="d-flex justify-content-between text-truncate gap-2">
+                                            <span class="text-truncate">${e.description}</span>
+                                            <strong class="font-mono-num">$${Number(e.amount_usd).toFixed(2)}</strong>
+                                        </div>
+                                    `).join('')}
+                                </div>
+                            ` : `<div class="small text-muted border-top pt-2">Sin consumos extras registrados aún.</div>`}
+                        </div>
+                    `;
+                } catch {
+                    ledgerBox.classList.add('d-none');
+                }
+            };
+
+            if (posBookingSelect) {
+                posBookingSelect.onchange = () => renderPosGuestLedger(posBookingSelect.value);
+            }
+
             // Submit POS charge
             const formPos = container.querySelector('#formPosCharge');
             if (formPos) {
@@ -3891,7 +4310,13 @@ export const ViewsHotel = {
                     try {
                         const res = await API.post('/catalog/charge', { bookingId, itemId, quantity, notes });
                         UI.showToast(res.message, 'success');
-                        formPos.reset();
+                        const itemSel = document.getElementById('posItemId');
+                        const qtyInp = document.getElementById('posQuantity');
+                        const notesInp = document.getElementById('posNotes');
+                        if (itemSel) itemSel.value = '';
+                        if (qtyInp) qtyInp.value = 1;
+                        if (notesInp) notesInp.value = '';
+                        await renderPosGuestLedger(bookingId);
                     } catch (err) {
                         UI.showToast(err.message, 'danger');
                     }
