@@ -1,48 +1,25 @@
 import { db, initDB } from './_lib/turso.js';
-import { requireAuth } from './_lib/auth.js';
-
-let cachedRate = null;
-let lastFetched = 0;
-const CACHE_TTL = 300000;
+import { requireAuth, getQuery } from './_lib/auth.js';
+import { getBcvRate } from './_lib/bcv.js';
 
 export default async function handler(req, res) {
     const urlPath = req.url || '';
+    const query = getQuery(req);
 
-    // Route: BCV Proxy
+    // Route: BCV Proxy (Cached via Edge CDN & In-Memory + DB Fallback)
     if (urlPath.includes('/bcv')) {
         if (req.method !== 'GET') return res.status(405).json({ error: 'Método no permitido' });
-        const now = Date.now();
-        if (cachedRate && (now - lastFetched < CACHE_TTL)) {
-            return res.status(200).json(cachedRate);
+        const forceRefresh = query.refresh === '1' || query.refresh === 'true';
+        const bcv = await getBcvRate(forceRefresh ? db : null, forceRefresh);
+        if (!forceRefresh) {
+            res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=600');
+        } else {
+            res.setHeader('Cache-Control', 'no-store');
         }
-
-        try {
-            const apiRes = await fetch('https://ve.dolarapi.com/v1/dolares/oficial');
-            if (apiRes.ok) {
-                const data = await apiRes.json();
-                cachedRate = {
-                    promedio: data.promedio || 40.0,
-                    fechaActualizacion: data.fechaActualizacion || new Date().toISOString(),
-                    fuente: 've.dolarapi.com/v1/dolares/oficial',
-                    status: 'ONLINE'
-                };
-                lastFetched = now;
-                return res.status(200).json(cachedRate);
-            }
-        } catch (err) {
-            console.warn('Error fetching DolarAPI BCV rate:', err);
-        }
-
-        const fallback = {
-            promedio: cachedRate ? cachedRate.promedio : 40.0,
-            fechaActualizacion: new Date().toISOString(),
-            fuente: 'Caché local de respaldo',
-            status: 'OFFLINE_FALLBACK'
-        };
-        return res.status(200).json(fallback);
+        return res.status(200).json(bcv);
     }
 
-    // Route: Invoices List
+    // Route: Invoices List & Operations
     const auth = requireAuth(req, res);
     if (!auth) return;
 
@@ -72,6 +49,20 @@ export default async function handler(req, res) {
         }
     }
 
+    if (req.method === 'PUT' || req.method === 'DELETE') {
+        let canManage = auth.role === 'HOTEL_ADMIN' || auth.role === 'SUPERADMIN';
+        if (!canManage && auth.role === 'HOTEL_STAFF') {
+            const permCheck = await db.execute({
+                sql: "SELECT id FROM staff_permissions WHERE user_id = ? AND hotel_id = ? AND department_type IN ('FACTURACION_ADMIN', 'ADMINISTRACION') LIMIT 1",
+                args: [auth.userId, hotelId]
+            });
+            canManage = permCheck.rows.length > 0;
+        }
+        if (!canManage) {
+            return res.status(403).json({ error: 'Permisos insuficientes. Requiere rol administrativo o permiso de Facturación.' });
+        }
+    }
+
     if (req.method === 'PUT') {
         try {
             const { invoiceId, paymentStatus, notes } = req.body || {};
@@ -95,13 +86,19 @@ export default async function handler(req, res) {
 
     if (req.method === 'DELETE') {
         try {
-            const invoiceId = req.query.id;
+            const invoiceId = query.id;
             if (!invoiceId) return res.status(400).json({ error: 'ID de factura no proporcionado.' });
 
-            await db.execute({
-                sql: 'DELETE FROM invoices WHERE id = ? AND hotel_id = ?',
-                args: [invoiceId, hotelId]
-            });
+            await db.batch([
+                {
+                    sql: 'UPDATE guest_payments SET invoice_id = NULL WHERE invoice_id = ? AND hotel_id = ?',
+                    args: [invoiceId, hotelId]
+                },
+                {
+                    sql: 'DELETE FROM invoices WHERE id = ? AND hotel_id = ?',
+                    args: [invoiceId, hotelId]
+                }
+            ], 'write');
 
             return res.status(200).json({ message: 'Factura eliminada del sistema.' });
         } catch (err) {

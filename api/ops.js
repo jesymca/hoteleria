@@ -1,6 +1,83 @@
 import { db, initDB } from './_lib/turso.js';
-import { requireAuth } from './_lib/auth.js';
+import { requireAuth, getQuery } from './_lib/auth.js';
+import { getBcvRate } from './_lib/bcv.js';
+import { computeBookingFinancials, generateGuestToken, round2 } from './_lib/folio-math.js';
 import bcrypt from 'bcryptjs';
+
+async function loadBookingSummary(hotelId, bookingId) {
+    const [bRes, expRes, payRes, invRes, bcvData] = await Promise.all([
+        db.execute({
+            sql: `SELECT b.*, g.full_name as guest_name, g.document_type, g.document_id, g.phone as guest_phone,
+                         r.room_number, rt.name as room_type_name, rt.base_price_usd
+                  FROM bookings b
+                  JOIN guests g ON b.guest_id = g.id
+                  JOIN rooms r ON b.room_id = r.id
+                  JOIN room_types rt ON r.room_type_id = rt.id
+                  WHERE b.id = ? AND b.hotel_id = ?`,
+            args: [bookingId, hotelId]
+        }),
+        db.execute({
+            sql: `SELECT e.*, d.name as department_name
+                  FROM guest_expenses e
+                  LEFT JOIN hotel_departments d ON e.department_id = d.id
+                  WHERE e.booking_id = ? AND e.hotel_id = ?
+                  ORDER BY e.created_at DESC`,
+            args: [bookingId, hotelId]
+        }),
+        db.execute({
+            sql: 'SELECT * FROM guest_payments WHERE booking_id = ? AND hotel_id = ? ORDER BY created_at DESC',
+            args: [bookingId, hotelId]
+        }),
+        db.execute({
+            sql: 'SELECT * FROM invoices WHERE booking_id = ? AND hotel_id = ? ORDER BY created_at DESC',
+            args: [bookingId, hotelId]
+        }),
+        getBcvRate(db)
+    ]);
+
+    if (bRes.rows.length === 0) return null;
+    const booking = bRes.rows[0];
+    const bcvRate = Number(bcvData?.promedio || 40.0);
+    const financials = computeBookingFinancials(booking, expRes.rows, payRes.rows, invRes.rows, bcvRate);
+
+    return {
+        booking,
+        expenses: expRes.rows,
+        payments: payRes.rows,
+        invoices: invRes.rows,
+        bcv: bcvData,
+        financials
+    };
+}
+
+async function addBookingExpense({ hotelId, bookingId, departmentId, staffUserId, description, amountUsd }) {
+    const bRes = await db.execute({
+        sql: 'SELECT id, status FROM bookings WHERE id = ? AND hotel_id = ?',
+        args: [bookingId, hotelId]
+    });
+    if (bRes.rows.length === 0) {
+        return { errorStatus: 404, error: 'La estadía seleccionada no existe en este establecimiento.' };
+    }
+    if (bRes.rows[0].status !== 'CHECKED_IN' && bRes.rows[0].status !== 'RESERVED') {
+        return { errorStatus: 400, error: 'Solo se pueden cargar consumos a habitaciones ocupadas o reservadas.' };
+    }
+
+    const parsedAmount = round2(parseFloat(amountUsd));
+    if (isNaN(parsedAmount) || parsedAmount <= 0) {
+        return { errorStatus: 400, error: 'El monto del consumo debe ser mayor a $0.00 USD.' };
+    }
+
+    const expenseId = 'exp_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6);
+    await db.execute({
+        sql: `INSERT INTO guest_expenses 
+              (id, hotel_id, booking_id, department_id, staff_user_id, description, amount_usd)
+              VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        args: [expenseId, hotelId, bookingId, departmentId || null, staffUserId, description, parsedAmount]
+    });
+
+    const summary = await loadBookingSummary(hotelId, bookingId);
+    return { expenseId, summary };
+}
 
 export default async function handler(req, res) {
     const auth = requireAuth(req, res);
@@ -9,6 +86,70 @@ export default async function handler(req, res) {
     await initDB();
     const hotelId = auth.hotelId;
     const urlPath = req.url || '';
+    const reqQuery = getQuery(req);
+
+    if (!hotelId && auth.role !== 'SUPERADMIN') {
+        return res.status(400).json({ error: 'Usuario no tiene un hotel asignado.' });
+    }
+
+    // Route: Lightweight Real-time Sync Fingerprint
+    if (urlPath.includes('/sync')) {
+        if (req.method !== 'GET') return res.status(405).json({ error: 'Método no permitido' });
+        try {
+            res.setHeader('Cache-Control', 'no-store');
+            const [expStat, bkStat, rmStat, payStat, invStat] = await Promise.all([
+                db.execute({
+                    sql: "SELECT COUNT(*) as cnt, COALESCE(ROUND(SUM(amount_usd), 2), 0) as total, COALESCE(MAX(created_at), '') as latest FROM guest_expenses WHERE hotel_id = ?",
+                    args: [hotelId]
+                }),
+                db.execute({
+                    sql: "SELECT COUNT(*) as cnt, COALESCE(ROUND(SUM(deposit_usd), 2), 0) as dep_total, COALESCE(MAX(created_at), '') as latest FROM bookings WHERE hotel_id = ?",
+                    args: [hotelId]
+                }),
+                db.execute({
+                    sql: "SELECT COUNT(*) as cnt, COALESCE(SUM(CASE status WHEN 'AVAILABLE' THEN 1 WHEN 'RESERVED' THEN 10 WHEN 'OCCUPIED' THEN 100 WHEN 'CLEANING' THEN 1000 ELSE 10000 END), 0) as state_sig, COALESCE(MAX(cleaned_at), '') as latest FROM rooms WHERE hotel_id = ?",
+                    args: [hotelId]
+                }),
+                db.execute({
+                    sql: "SELECT COUNT(*) as cnt, COALESCE(ROUND(SUM(amount_usd), 2), 0) as total, COALESCE(SUM(CASE WHEN status = 'PENDING_VALIDATION' THEN 1 ELSE 0 END), 0) as pending_cnt FROM guest_payments WHERE hotel_id = ?",
+                    args: [hotelId]
+                }),
+                db.execute({
+                    sql: "SELECT COUNT(*) as cnt, COALESCE(ROUND(SUM(total_usd), 2), 0) as total, COALESCE(SUM(CASE WHEN payment_status = 'PAID' THEN 1 WHEN payment_status = 'CREDIT' THEN 10 ELSE 100 END), 0) as inv_sig FROM invoices WHERE hotel_id = ?",
+                    args: [hotelId]
+                })
+            ]);
+
+            const e = expStat.rows[0] || {};
+            const b = bkStat.rows[0] || {};
+            const r = rmStat.rows[0] || {};
+            const p = payStat.rows[0] || {};
+            const i = invStat.rows[0] || {};
+
+            const fingerprint = [
+                `${e.cnt || 0}:${e.total || 0}:${e.latest || ''}`,
+                `${b.cnt || 0}:${b.dep_total || 0}:${b.latest || ''}`,
+                `${r.cnt || 0}:${r.state_sig || 0}:${r.latest || ''}`,
+                `${p.cnt || 0}:${p.total || 0}:${p.pending_cnt || 0}`,
+                `${i.cnt || 0}:${i.total || 0}:${i.inv_sig || 0}`
+            ].join('|');
+
+            return res.status(200).json({
+                fingerprint,
+                stats: {
+                    expensesCount: Number(e.cnt || 0),
+                    expensesTotal: Number(e.total || 0),
+                    bookingsCount: Number(b.cnt || 0),
+                    pendingPaymentsCount: Number(p.pending_cnt || 0),
+                    invoicesCount: Number(i.cnt || 0)
+                },
+                serverTime: new Date().toISOString()
+            });
+        } catch (err) {
+            console.error('Sync check error:', err);
+            return res.status(500).json({ error: 'Error de sincronización.' });
+        }
+    }
 
     // Route: Room Status Update (Housekeeping / Mucamas 1-click clean)
     if (urlPath.includes('/rooms/status')) {
@@ -48,89 +189,96 @@ export default async function handler(req, res) {
             const { bookingId, paymentStatus, paymentMethodId, referenceNumber, bankOrigin, notes } = req.body || {};
             if (!bookingId) return res.status(400).json({ error: 'bookingId es requerido.' });
 
-            const bRes = await db.execute({
-                sql: `SELECT b.*, r.room_number, r.id as room_id, rt.base_price_usd, g.full_name as guest_name, g.document_id
-                      FROM bookings b
-                      JOIN rooms r ON b.room_id = r.id
-                      JOIN room_types rt ON r.room_type_id = rt.id
-                      JOIN guests g ON b.guest_id = g.id
-                      WHERE b.id = ? AND b.hotel_id = ?`,
-                args: [bookingId, hotelId]
-            });
+            const [bRes, expRes, payRes, invRes, bcvData, hInfo] = await Promise.all([
+                db.execute({
+                    sql: `SELECT b.*, r.room_number, r.id as room_id, rt.base_price_usd, g.full_name as guest_name, g.document_id
+                          FROM bookings b
+                          JOIN rooms r ON b.room_id = r.id
+                          JOIN room_types rt ON r.room_type_id = rt.id
+                          JOIN guests g ON b.guest_id = g.id
+                          WHERE b.id = ? AND b.hotel_id = ?`,
+                    args: [bookingId, hotelId]
+                }),
+                db.execute({
+                    sql: 'SELECT id, amount_usd FROM guest_expenses WHERE booking_id = ? AND hotel_id = ?',
+                    args: [bookingId, hotelId]
+                }),
+                db.execute({
+                    sql: 'SELECT id, amount_usd, status, invoice_id FROM guest_payments WHERE booking_id = ? AND hotel_id = ?',
+                    args: [bookingId, hotelId]
+                }),
+                db.execute({
+                    sql: 'SELECT id, payment_status FROM invoices WHERE booking_id = ? AND hotel_id = ?',
+                    args: [bookingId, hotelId]
+                }),
+                getBcvRate(db),
+                db.execute({ sql: 'SELECT invoice_prefix, invoice_next_number FROM hotels WHERE id = ?', args: [hotelId] })
+            ]);
 
             if (bRes.rows.length === 0) return res.status(404).json({ error: 'Reserva no encontrada.' });
 
             const booking = bRes.rows[0];
-            const expRes = await db.execute({
-                sql: 'SELECT SUM(amount_usd) as total_expenses FROM guest_expenses WHERE booking_id = ? AND hotel_id = ?',
-                args: [bookingId, hotelId]
-            });
-            const totalExpensesUsd = Number(expRes.rows[0].total_expenses || 0);
+            const bcvRate = Number(bcvData.promedio || 40.0);
+            const financials = computeBookingFinancials(booking, expRes.rows, payRes.rows, invRes.rows, bcvRate);
 
-            let bcvRate = 40.0;
-            try {
-                const bcvRes = await fetch('https://ve.dolarapi.com/v1/dolares/oficial');
-                if (bcvRes.ok) {
-                    const data = await bcvRes.json();
-                    if (data.promedio) bcvRate = parseFloat(data.promedio);
-                }
-            } catch (e) {
-                console.warn('Fallback BCV used:', e);
-            }
-
-            const subtotalUsd = Number(booking.total_amount_usd);
-            const totalUsd = subtotalUsd + totalExpensesUsd;
-            const totalVes = totalUsd * bcvRate;
+            const subtotalUsd = financials.hospedajeUsd;
+            const totalExpensesUsd = financials.consumosUsd;
+            const totalUsd = financials.totalAcumuladoUsd;
+            const totalVes = financials.totalAcumuladoVes;
+            const balanceDueUsd = financials.saldoPendienteUsd;
+            const balanceDueVes = financials.saldoPendienteVes;
             const nowIso = new Date().toISOString();
 
-            await db.execute({
-                sql: "UPDATE bookings SET status = 'CHECKED_OUT', actual_check_out = ? WHERE id = ? AND hotel_id = ?",
-                args: [nowIso, bookingId, hotelId]
-            });
-
-            await db.execute({
-                sql: "UPDATE rooms SET status = 'CLEANING', notes = 'Habitación en limpieza tras Check-out de ' || ? WHERE id = ? AND hotel_id = ?",
-                args: [booking.guest_name, booking.room_id, hotelId]
-            });
-
-            const hInfo = await db.execute({ sql: 'SELECT invoice_prefix, invoice_next_number FROM hotels WHERE id = ?', args: [hotelId] });
             const prefix = (hInfo.rows[0] && hInfo.rows[0].invoice_prefix) ? hInfo.rows[0].invoice_prefix : 'FAC-';
             const nextNum = (hInfo.rows[0] && hInfo.rows[0].invoice_next_number) ? Number(hInfo.rows[0].invoice_next_number) : 1;
             const invoiceNumber = `${prefix}${String(nextNum).padStart(6, '0')}`;
-
-            // Increment next_number for hotel
-            await db.execute({ sql: 'UPDATE hotels SET invoice_next_number = COALESCE(invoice_next_number, 1) + 1 WHERE id = ?', args: [hotelId] });
-
             const invoiceId = 'inv_' + Date.now();
             const invStatus = paymentStatus || 'PAID';
+            const priorNote = financials.totalAbonadoUsd > 0 ? `Abonos previos: $${financials.totalAbonadoUsd.toFixed(2)}. ` : '';
+            const fullNotes = `${priorNote}${notes || ''}`.trim();
 
-            await db.execute({
-                sql: `INSERT INTO invoices 
-                (id, hotel_id, booking_id, invoice_number, subtotal_usd, total_expenses_usd, total_usd, bcv_rate, total_ves, payment_status, payment_method_id, notes)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-                args: [invoiceId, hotelId, bookingId, invoiceNumber, subtotalUsd, totalExpensesUsd, totalUsd, bcvRate, totalVes, invStatus, paymentMethodId || null, notes || '']
-            });
+            const batchOps = [
+                {
+                    sql: "UPDATE bookings SET status = 'CHECKED_OUT', actual_check_out = ? WHERE id = ? AND hotel_id = ?",
+                    args: [nowIso, bookingId, hotelId]
+                },
+                {
+                    sql: "UPDATE rooms SET status = 'CLEANING', notes = 'Habitación en limpieza tras Check-out de ' || ? WHERE id = ? AND hotel_id = ?",
+                    args: [booking.guest_name, booking.room_id, hotelId]
+                },
+                {
+                    sql: 'UPDATE hotels SET invoice_next_number = COALESCE(invoice_next_number, 1) + 1 WHERE id = ?',
+                    args: [hotelId]
+                },
+                {
+                    sql: `INSERT INTO invoices 
+                    (id, hotel_id, booking_id, invoice_number, subtotal_usd, total_expenses_usd, total_usd, bcv_rate, total_ves, payment_status, payment_method_id, notes)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                    args: [invoiceId, hotelId, bookingId, invoiceNumber, subtotalUsd, totalExpensesUsd, totalUsd, bcvRate, totalVes, invStatus, paymentMethodId || null, fullNotes]
+                }
+            ];
 
-            // If a payment method was provided at checkout, register the payment
-            if (paymentMethodId && invStatus === 'PAID') {
+            if (paymentMethodId && invStatus === 'PAID' && balanceDueUsd > 0.01) {
                 const pmRes = await db.execute({ sql: 'SELECT * FROM hotel_payment_methods WHERE id = ? AND hotel_id = ?', args: [paymentMethodId, hotelId] });
                 const pm = pmRes.rows[0];
                 const methodName = pm ? pm.name : 'Pago en Recepción';
                 const requiresValidation = pm ? (Number(pm.requires_admin_validation) === 1) : false;
                 const pStatus = requiresValidation ? 'PENDING_VALIDATION' : 'VALIDATED';
-
                 const paymentId = 'pay_' + Date.now();
-                await db.execute({
+
+                batchOps.push({
                     sql: `INSERT INTO guest_payments 
                     (id, hotel_id, booking_id, invoice_id, payment_method_id, method_name, amount_usd, amount_ves, bcv_rate, reference_number, bank_origin, notes, status, registered_by_id, registered_by_name)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                     args: [
                         paymentId, hotelId, bookingId, invoiceId, paymentMethodId, methodName,
-                        totalUsd, totalVes, bcvRate, referenceNumber || '', bankOrigin || '', notes || '',
+                        balanceDueUsd, balanceDueVes, bcvRate, referenceNumber || '', bankOrigin || '', fullNotes,
                         pStatus, auth.userId, auth.name
                     ]
                 });
             }
+
+            await db.batch(batchOps, 'write');
 
             return res.status(200).json({
                 message: 'Check-out procesado exitosamente. Habitación marcada EN LIMPIEZA para el personal de aseo.',
@@ -138,7 +286,9 @@ export default async function handler(req, res) {
                     id: invoiceId,
                     invoiceNumber,
                     totalUsd,
-                    totalVes
+                    totalVes,
+                    paidPriorUsd: financials.totalAbonadoUsd,
+                    balanceChargedUsd: invStatus === 'PAID' ? balanceDueUsd : 0
                 }
             });
         } catch (err) {
@@ -152,22 +302,23 @@ export default async function handler(req, res) {
         if (req.method === 'GET') {
             let pmRes = await db.execute({ sql: 'SELECT * FROM hotel_payment_methods WHERE hotel_id = ? ORDER BY name ASC', args: [hotelId] });
             if (pmRes.rows.length === 0) {
-                // Seed default hotel payment methods
+                const now = Date.now();
                 const defaultMethods = [
-                    { id: 'pm_usd_' + Date.now(), name: 'Efectivo Dólares (USD)', type: 'CASH_USD', bank_name: '', account_details: 'Pago en caja receptora', requires_val: 0 },
-                    { id: 'pm_ves_' + Date.now(), name: 'Efectivo Bolívares (VES)', type: 'CASH_VES', bank_name: '', account_details: 'Tasa Oficial BCV del día', requires_val: 0 },
-                    { id: 'pm_trans_' + Date.now(), name: 'Transferencia Bancaria (BNC / BDV)', type: 'TRANSFER', bank_name: 'Banco de Venezuela / BNC', account_details: 'RIF J-00000000-0 Cuenta Corriente', requires_val: 1 },
-                    { id: 'pm_pmov_' + Date.now(), name: 'Pago Móvil Interbancario', type: 'PAGO_MOVIL', bank_name: 'Banco de Venezuela (0102)', account_details: 'CI/RIF: 00000000 Tel: 0414-0000000', requires_val: 1 },
-                    { id: 'pm_pos_' + Date.now(), name: 'Punto de Venta / Tarjeta', type: 'POS', bank_name: 'Punto de Venta Recepción', account_details: 'Tarjetas Débito / Crédito', requires_val: 0 },
-                    { id: 'pm_zelle_' + Date.now(), name: 'Zelle / Transferencia USD', type: 'ZELLE', bank_name: 'Zelle USA', account_details: 'pagos@posada.com', requires_val: 1 }
+                    { id: `pm_usd_${now}`, name: 'Efectivo Dólares (USD)', type: 'CASH_USD', bank_name: '', account_details: 'Pago en caja receptora', requires_val: 0 },
+                    { id: `pm_ves_${now + 1}`, name: 'Efectivo Bolívares (VES)', type: 'CASH_VES', bank_name: '', account_details: 'Tasa Oficial BCV del día', requires_val: 0 },
+                    { id: `pm_trans_${now + 2}`, name: 'Transferencia Bancaria (BNC / BDV)', type: 'TRANSFER', bank_name: 'Banco de Venezuela / BNC', account_details: 'RIF J-00000000-0 Cuenta Corriente', requires_val: 1 },
+                    { id: `pm_pmov_${now + 3}`, name: 'Pago Móvil Interbancario', type: 'PAGO_MOVIL', bank_name: 'Banco de Venezuela (0102)', account_details: 'CI/RIF: 00000000 Tel: 0414-0000000', requires_val: 1 },
+                    { id: `pm_pos_${now + 4}`, name: 'Punto de Venta / Tarjeta', type: 'POS', bank_name: 'Punto de Venta Recepción', account_details: 'Tarjetas Débito / Crédito', requires_val: 0 },
+                    { id: `pm_zelle_${now + 5}`, name: 'Zelle / Transferencia USD', type: 'ZELLE', bank_name: 'Zelle USA', account_details: 'pagos@posada.com', requires_val: 1 }
                 ];
-                for (const m of defaultMethods) {
-                    await db.execute({
+                await db.batch(
+                    defaultMethods.map(m => ({
                         sql: `INSERT INTO hotel_payment_methods (id, hotel_id, name, type, bank_name, account_details, requires_admin_validation, is_active)
                               VALUES (?, ?, ?, ?, ?, ?, ?, 1)`,
                         args: [m.id, hotelId, m.name, m.type, m.bank_name, m.account_details, m.requires_val]
-                    });
-                }
+                    })),
+                    'write'
+                );
                 pmRes = await db.execute({ sql: 'SELECT * FROM hotel_payment_methods WHERE hotel_id = ? ORDER BY name ASC', args: [hotelId] });
             }
             return res.status(200).json(pmRes.rows);
@@ -209,7 +360,7 @@ export default async function handler(req, res) {
         }
 
         if (req.method === 'DELETE') {
-            const pmId = req.query.id;
+            const pmId = reqQuery.id;
             if (!pmId) return res.status(400).json({ error: 'ID es requerido.' });
             await db.execute({ sql: 'DELETE FROM hotel_payment_methods WHERE id = ? AND hotel_id = ?', args: [pmId, hotelId] });
             return res.status(200).json({ message: 'Forma de pago eliminada.' });
@@ -219,8 +370,8 @@ export default async function handler(req, res) {
     // Route: Guest Payments & POS Cobros
     if (urlPath.includes('/guest-payments')) {
         if (req.method === 'GET') {
-            const bookingId = req.query.bookingId;
-            const statusFilter = req.query.status;
+            const bookingId = reqQuery.bookingId;
+            const statusFilter = reqQuery.status;
             let sql = `
                 SELECT p.*, b.room_id, r.room_number, g.full_name as guest_name
                 FROM guest_payments p
@@ -249,50 +400,45 @@ export default async function handler(req, res) {
                 return res.status(400).json({ error: 'Reserva, forma de pago y monto son requeridos.' });
             }
 
-            const pmRes = await db.execute({ sql: 'SELECT * FROM hotel_payment_methods WHERE id = ? AND hotel_id = ?', args: [paymentMethodId, hotelId] });
+            const [pmRes, bcvData] = await Promise.all([
+                db.execute({ sql: 'SELECT * FROM hotel_payment_methods WHERE id = ? AND hotel_id = ?', args: [paymentMethodId, hotelId] }),
+                getBcvRate(db)
+            ]);
             const pm = pmRes.rows[0];
             if (!pm) return res.status(404).json({ error: 'Forma de pago no encontrada.' });
 
-            let bcvRate = 40.0;
-            try {
-                const bcvRes = await fetch('https://ve.dolarapi.com/v1/dolares/oficial');
-                if (bcvRes.ok) {
-                    const data = await bcvRes.json();
-                    if (data.promedio) bcvRate = parseFloat(data.promedio);
-                }
-            } catch (e) {
-                console.warn('Fallback BCV used:', e);
-            }
-
+            const bcvRate = Number(bcvData.promedio || 40.0);
             const amtUsd = parseFloat(amountUsd);
             const amtVes = amtUsd * bcvRate;
             const requiresValidation = Number(pm.requires_admin_validation) === 1;
             const status = requiresValidation ? 'PENDING_VALIDATION' : 'VALIDATED';
             const paymentId = 'pay_' + Date.now();
 
-            await db.execute({
-                sql: `INSERT INTO guest_payments 
-                (id, hotel_id, booking_id, invoice_id, payment_method_id, method_name, amount_usd, amount_ves, bcv_rate, reference_number, bank_origin, notes, status, registered_by_id, registered_by_name)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-                args: [
-                    paymentId, hotelId, bookingId, invoiceId || null, paymentMethodId, pm.name,
-                    amtUsd, amtVes, bcvRate, referenceNumber || '', bankOrigin || '', notes || '',
-                    status, auth.userId, auth.name
-                ]
-            });
-
-            // Update booking deposit or invoice status if applicable
-            await db.execute({
-                sql: 'UPDATE bookings SET deposit_usd = deposit_usd + ? WHERE id = ? AND hotel_id = ?',
-                args: [amtUsd, bookingId, hotelId]
-            });
+            const batchOps = [
+                {
+                    sql: `INSERT INTO guest_payments 
+                    (id, hotel_id, booking_id, invoice_id, payment_method_id, method_name, amount_usd, amount_ves, bcv_rate, reference_number, bank_origin, notes, status, registered_by_id, registered_by_name)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                    args: [
+                        paymentId, hotelId, bookingId, invoiceId || null, paymentMethodId, pm.name,
+                        amtUsd, amtVes, bcvRate, referenceNumber || '', bankOrigin || '', notes || '',
+                        status, auth.userId, auth.name
+                    ]
+                },
+                {
+                    sql: 'UPDATE bookings SET deposit_usd = deposit_usd + ? WHERE id = ? AND hotel_id = ?',
+                    args: [amtUsd, bookingId, hotelId]
+                }
+            ];
 
             if (invoiceId) {
-                await db.execute({
+                batchOps.push({
                     sql: "UPDATE invoices SET payment_status = 'PAID' WHERE id = ? AND hotel_id = ?",
                     args: [invoiceId, hotelId]
                 });
             }
+
+            await db.batch(batchOps, 'write');
 
             return res.status(201).json({
                 message: requiresValidation 
@@ -307,19 +453,45 @@ export default async function handler(req, res) {
             const { paymentId, action, notes } = req.body || {};
             if (!paymentId || !action) return res.status(400).json({ error: 'paymentId y acción son requeridos.' });
 
-            if (auth.role !== 'HOTEL_ADMIN' && auth.role !== 'SUPERADMIN') {
-                return res.status(403).json({ error: 'Solo el Administrador del hotel o Staff de Administración pueden validar pagos.' });
+            let canValidate = auth.role === 'HOTEL_ADMIN' || auth.role === 'SUPERADMIN';
+            if (!canValidate && auth.role === 'HOTEL_STAFF') {
+                const permRes = await db.execute({
+                    sql: "SELECT id FROM staff_permissions WHERE user_id = ? AND hotel_id = ? AND department_type = 'ADMINISTRACION' LIMIT 1",
+                    args: [auth.userId, hotelId]
+                });
+                canValidate = permRes.rows.length > 0;
             }
+            if (!canValidate) {
+                return res.status(403).json({ error: 'Solo el Administrador del hotel o Staff Administrativo pueden validar pagos.' });
+            }
+
+            const prevPayRes = await db.execute({
+                sql: 'SELECT id, booking_id, amount_usd, status, invoice_id FROM guest_payments WHERE id = ? AND hotel_id = ?',
+                args: [paymentId, hotelId]
+            });
+            if (prevPayRes.rows.length === 0) return res.status(404).json({ error: 'Pago no encontrado.' });
+            const prevPay = prevPayRes.rows[0];
 
             const newStatus = action === 'validate' ? 'VALIDATED' : 'REJECTED';
             const nowIso = new Date().toISOString();
 
-            await db.execute({
-                sql: `UPDATE guest_payments 
-                      SET status = ?, notes = COALESCE(?, notes), validated_by_id = ?, validated_by_name = ?, validated_at = ?
-                      WHERE id = ? AND hotel_id = ?`,
-                args: [newStatus, notes || null, auth.userId, auth.name, nowIso, paymentId, hotelId]
-            });
+            const payBatch = [
+                {
+                    sql: `UPDATE guest_payments 
+                          SET status = ?, notes = COALESCE(?, notes), validated_by_id = ?, validated_by_name = ?, validated_at = ?
+                          WHERE id = ? AND hotel_id = ?`,
+                    args: [newStatus, notes || null, auth.userId, auth.name, nowIso, paymentId, hotelId]
+                }
+            ];
+
+            if (newStatus === 'REJECTED' && prevPay.status !== 'REJECTED' && !prevPay.invoice_id) {
+                payBatch.push({
+                    sql: 'UPDATE bookings SET deposit_usd = MAX(0, deposit_usd - ?) WHERE id = ? AND hotel_id = ?',
+                    args: [Number(prevPay.amount_usd || 0), prevPay.booking_id, hotelId]
+                });
+            }
+
+            await db.batch(payBatch, 'write');
 
             return res.status(200).json({ message: `Pago ${action === 'validate' ? 'validado' : 'rechazado'} correctamente.`, status: newStatus });
         }
@@ -328,7 +500,7 @@ export default async function handler(req, res) {
     // Route: Guests
     if (urlPath.includes('/guests')) {
         if (req.method === 'GET') {
-            const query = req.query.q;
+            const query = reqQuery.q;
             let sql = 'SELECT * FROM guests WHERE hotel_id = ?';
             let args = [hotelId];
             if (query) {
@@ -344,11 +516,16 @@ export default async function handler(req, res) {
             if (!fullName || !documentId) return res.status(400).json({ error: 'Nombre completo y N° Documento son requeridos.' });
 
             const existing = await db.execute({
-                sql: 'SELECT id FROM guests WHERE hotel_id = ? AND document_id = ?',
+                sql: 'SELECT id, full_name, phone FROM guests WHERE hotel_id = ? AND document_id = ?',
                 args: [hotelId, documentId]
             });
             if (existing.rows.length > 0) {
-                return res.status(200).json({ message: 'Huésped ya registrado.', guest: existing.rows[0] });
+                const exGuest = existing.rows[0];
+                if (phone && !exGuest.phone) {
+                    await db.execute({ sql: 'UPDATE guests SET phone = ? WHERE id = ? AND hotel_id = ?', args: [phone, exGuest.id, hotelId] });
+                    exGuest.phone = phone;
+                }
+                return res.status(200).json({ message: 'Huésped ya registrado.', guest: exGuest });
             }
 
             const guestId = 'gst_' + Date.now();
@@ -366,7 +543,7 @@ export default async function handler(req, res) {
     // Route: Expenses
     if (urlPath.includes('/expenses')) {
         if (req.method === 'GET') {
-            const bookingId = req.query.bookingId;
+            const bookingId = reqQuery.bookingId;
             let sql = `
                 SELECT e.*, d.name as department_name, u.name as staff_name,
                        b.room_id, r.room_number, g.full_name as guest_name
@@ -390,37 +567,48 @@ export default async function handler(req, res) {
 
         if (req.method === 'POST') {
             const { bookingId, description, amountUsd, departmentId } = req.body || {};
-            if (!bookingId || !description || !amountUsd) return res.status(400).json({ error: 'Reserva, descripción y monto son requeridos.' });
+            if (!bookingId || !description || amountUsd === undefined) return res.status(400).json({ error: 'Reserva, descripción y monto son requeridos.' });
 
-            const expenseId = 'exp_' + Date.now();
-            await db.execute({
-                sql: `INSERT INTO guest_expenses 
-                (id, hotel_id, booking_id, department_id, staff_user_id, description, amount_usd)
-                VALUES (?, ?, ?, ?, ?, ?, ?)`,
-                args: [expenseId, hotelId, bookingId, departmentId || auth.departmentId || null, auth.userId, description, parseFloat(amountUsd)]
+            const result = await addBookingExpense({
+                hotelId,
+                bookingId,
+                departmentId: departmentId || auth.departmentId || null,
+                staffUserId: auth.userId,
+                description: String(description).trim(),
+                amountUsd
             });
+            if (result.errorStatus) return res.status(result.errorStatus).json({ error: result.error });
 
-            return res.status(201).json({ message: 'Consumo cargado a la habitación exitosamente.', expenseId });
+            return res.status(201).json({
+                message: 'Consumo cargado a la habitación exitosamente.',
+                expenseId: result.expenseId,
+                bookingId,
+                financials: result.summary?.financials || null
+            });
         }
     }
 
     // Route: Departments & Staff Management
     if (urlPath.includes('/departments')) {
         if (req.method === 'GET') {
-            const deptsRes = await db.execute({ sql: 'SELECT * FROM hotel_departments WHERE hotel_id = ? ORDER BY name ASC', args: [hotelId] });
-            const staffRes = await db.execute({
-                sql: `SELECT u.id, u.name, u.email, u.role, u.phone, u.department_id, d.name as department_name
-                      FROM users u
-                      LEFT JOIN hotel_departments d ON u.department_id = d.id
-                      WHERE u.role = 'HOTEL_STAFF' AND (d.hotel_id = ? OR u.department_id IS NULL)
-                      ORDER BY u.name ASC`,
-                args: [hotelId]
-            });
-
-            const permsRes = await db.execute({
-                sql: 'SELECT user_id, department_type FROM staff_permissions WHERE hotel_id = ?',
-                args: [hotelId]
-            });
+            const [deptsRes, staffRes, permsRes] = await Promise.all([
+                db.execute({ sql: 'SELECT * FROM hotel_departments WHERE hotel_id = ? ORDER BY name ASC', args: [hotelId] }),
+                db.execute({
+                    sql: `SELECT DISTINCT u.id, u.name, u.email, u.role, u.phone, u.department_id, d.name as department_name
+                          FROM users u
+                          LEFT JOIN hotel_departments d ON u.department_id = d.id
+                          WHERE u.role = 'HOTEL_STAFF'
+                            AND (u.hotel_id = ? OR d.hotel_id = ? OR EXISTS (
+                                SELECT 1 FROM staff_permissions sp WHERE sp.user_id = u.id AND sp.hotel_id = ?
+                            ))
+                          ORDER BY u.name ASC`,
+                    args: [hotelId, hotelId, hotelId]
+                }),
+                db.execute({
+                    sql: 'SELECT user_id, department_type FROM staff_permissions WHERE hotel_id = ?',
+                    args: [hotelId]
+                })
+            ]);
 
             const permsMap = {};
             for (const r of permsRes.rows) {
@@ -443,16 +631,18 @@ export default async function handler(req, res) {
 
                 const staffId = 'usr_staff_' + Date.now();
                 const pwdHash = await bcrypt.hash(staffPassword, 10);
-                await db.execute({
-                    sql: 'INSERT INTO users (id, name, email, password_hash, role, phone, department_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
-                    args: [staffId, staffName, staffEmail, pwdHash, 'HOTEL_STAFF', staffPhone || '', departmentId || null]
-                });
+                const batchOps = [
+                    {
+                        sql: 'INSERT INTO users (id, name, email, password_hash, role, phone, hotel_id, department_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+                        args: [staffId, staffName, staffEmail.trim(), pwdHash, 'HOTEL_STAFF', staffPhone || '', hotelId, departmentId || null]
+                    }
+                ];
 
                 if (Array.isArray(permissions)) {
                     for (const pType of permissions) {
                         if (pType) {
-                            const pId = 'perm_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6);
-                            await db.execute({
+                            const pId = 'perm_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7);
+                            batchOps.push({
                                 sql: 'INSERT INTO staff_permissions (id, user_id, hotel_id, department_type) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, department_type) DO NOTHING',
                                 args: [pId, staffId, hotelId, pType]
                             });
@@ -460,6 +650,7 @@ export default async function handler(req, res) {
                     }
                 }
 
+                await db.batch(batchOps, 'write');
                 return res.status(201).json({ message: 'Usuario de personal creado.', id: staffId });
             }
 
@@ -478,25 +669,26 @@ export default async function handler(req, res) {
             if (action === 'update_staff') {
                 if (!staffId || !staffName || !staffEmail) return res.status(400).json({ error: 'staffId, nombre y correo son requeridos.' });
 
+                const batchOps = [];
                 if (newPassword && newPassword.trim().length > 0) {
                     const pwdHash = await bcrypt.hash(newPassword, 10);
-                    await db.execute({
-                        sql: 'UPDATE users SET name = ?, email = ?, phone = ?, department_id = ?, password_hash = ? WHERE id = ?',
-                        args: [staffName, staffEmail, staffPhone || '', departmentId || null, pwdHash, staffId]
+                    batchOps.push({
+                        sql: 'UPDATE users SET name = ?, email = ?, phone = ?, hotel_id = ?, department_id = ?, password_hash = ? WHERE id = ?',
+                        args: [staffName, staffEmail.trim(), staffPhone || '', hotelId, departmentId || null, pwdHash, staffId]
                     });
                 } else {
-                    await db.execute({
-                        sql: 'UPDATE users SET name = ?, email = ?, phone = ?, department_id = ? WHERE id = ?',
-                        args: [staffName, staffEmail, staffPhone || '', departmentId || null, staffId]
+                    batchOps.push({
+                        sql: 'UPDATE users SET name = ?, email = ?, phone = ?, hotel_id = ?, department_id = ? WHERE id = ?',
+                        args: [staffName, staffEmail.trim(), staffPhone || '', hotelId, departmentId || null, staffId]
                     });
                 }
 
                 if (Array.isArray(permissions)) {
-                    await db.execute({ sql: 'DELETE FROM staff_permissions WHERE user_id = ? AND hotel_id = ?', args: [staffId, hotelId] });
+                    batchOps.push({ sql: 'DELETE FROM staff_permissions WHERE user_id = ? AND hotel_id = ?', args: [staffId, hotelId] });
                     for (const pType of permissions) {
                         if (pType) {
-                            const pId = 'perm_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6);
-                            await db.execute({
+                            const pId = 'perm_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7);
+                            batchOps.push({
                                 sql: 'INSERT INTO staff_permissions (id, user_id, hotel_id, department_type) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, department_type) DO NOTHING',
                                 args: [pId, staffId, hotelId, pType]
                             });
@@ -504,10 +696,10 @@ export default async function handler(req, res) {
                     }
                 }
 
+                await db.batch(batchOps, 'write');
                 return res.status(200).json({ message: 'Usuario de personal actualizado exitosamente.' });
             }
 
-            // Edit Department
             if (!deptId || !name) return res.status(400).json({ error: 'deptId y nombre son requeridos.' });
             await db.execute({
                 sql: 'UPDATE hotel_departments SET name = ?, type = ?, is_active = ? WHERE id = ? AND hotel_id = ?',
@@ -530,19 +722,26 @@ export default async function handler(req, res) {
             if (itemRes.rows.length === 0) return res.status(404).json({ error: 'Ítem no encontrado en el catálogo.' });
 
             const item = itemRes.rows[0];
-            const qty = Math.max(1, parseInt(quantity) || 1);
-            const totalAmount = item.price_usd * qty;
+            const qty = Math.max(1, parseInt(quantity, 10) || 1);
+            const totalAmount = round2(Number(item.price_usd) * qty);
             const desc = `[${item.department_type}] ${qty}x ${item.name} ($${Number(item.price_usd).toFixed(2)} c/u)${notes ? ` - ${notes}` : ''}`;
-            const expenseId = 'exp_' + Date.now();
 
-            await db.execute({
-                sql: `INSERT INTO guest_expenses 
-                (id, hotel_id, booking_id, department_id, staff_user_id, description, amount_usd)
-                VALUES (?, ?, ?, ?, ?, ?, ?)`,
-                args: [expenseId, hotelId, bookingId, item.department_id || null, auth.userId, desc, totalAmount]
+            const result = await addBookingExpense({
+                hotelId,
+                bookingId,
+                departmentId: item.department_id || null,
+                staffUserId: auth.userId,
+                description: desc,
+                amountUsd: totalAmount
             });
+            if (result.errorStatus) return res.status(result.errorStatus).json({ error: result.error });
 
-            return res.status(201).json({ message: `Cargado a habitación: ${desc}`, expenseId });
+            return res.status(201).json({
+                message: `Cargado a habitación: ${desc}`,
+                expenseId: result.expenseId,
+                bookingId,
+                financials: result.summary?.financials || null
+            });
         }
 
         if (urlPath.includes('/catalog/bulk') && req.method === 'POST') {
@@ -551,23 +750,26 @@ export default async function handler(req, res) {
                 return res.status(400).json({ error: 'Se requiere una lista de ítems para la carga masiva.' });
             }
 
-            let insertedCount = 0;
+            const batchOps = [];
             for (const item of items) {
                 if (!item.name || !item.departmentType || item.priceUsd === undefined) continue;
-                const itemId = 'cat_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6);
-                await db.execute({
+                const itemId = 'cat_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7);
+                batchOps.push({
                     sql: `INSERT INTO hotel_catalog_items (id, hotel_id, department_type, department_id, name, description, price_usd)
                           VALUES (?, ?, ?, ?, ?, ?, ?)`,
                     args: [itemId, hotelId, String(item.departmentType).toUpperCase(), item.departmentId || null, String(item.name).trim(), String(item.description || '').trim(), parseFloat(item.priceUsd) || 0]
                 });
-                insertedCount++;
             }
 
-            return res.status(201).json({ message: `${insertedCount} ítems cargados exitosamente al catálogo POS.`, count: insertedCount });
+            if (batchOps.length > 0) {
+                await db.batch(batchOps, 'write');
+            }
+
+            return res.status(201).json({ message: `${batchOps.length} ítems cargados exitosamente al catálogo POS.`, count: batchOps.length });
         }
 
         if (req.method === 'GET') {
-            const typeFilter = req.query.type;
+            const typeFilter = reqQuery.type;
             let sql = 'SELECT * FROM hotel_catalog_items WHERE hotel_id = ?';
             let args = [hotelId];
             if (typeFilter) {
@@ -577,12 +779,11 @@ export default async function handler(req, res) {
             sql += ' ORDER BY name ASC';
             let catRes = await db.execute({ sql, args });
 
-            // Auto-seed default catalog items if empty for this service type
             if (catRes.rows.length === 0 && typeFilter) {
                 const DEFAULT_ITEMS = {
                     RESTAURANT: [
                         { name: 'Desayuno Criollo Venezolano', description: 'Arepas, carne mechada, queso paisa y caraotas', price_usd: 8.00 },
-                        { name: 'Pabellón Criollo Especial', description: 'Arroz, carne mechada, tajadas fribles y caraotas negras', price_usd: 12.00 },
+                        { name: 'Pabellón Criollo Especial', description: 'Arroz, carne mechada, tajadas fritas y caraotas negras', price_usd: 12.00 },
                         { name: 'Pargo Rojo Frito con Tostones', description: 'Pargo fresco con ensalada mixta y tostones de plátano', price_usd: 16.00 },
                         { name: 'Jarra de Jugo Natural de Parchita', description: 'Fruta fresca de temporada 1 Litro', price_usd: 4.00 }
                     ],
@@ -717,7 +918,7 @@ export default async function handler(req, res) {
                     ],
                     BODEGON: [
                         { name: 'Vino Tinto Reserva Importado 0.75L', description: 'Botella de vino de cepa seleccionada', price_usd: 25.00 },
-                        { name: 'Whisky 12 Años Botella Premium', description: 'Servicio sellado con hielera y vasos fetiche', price_usd: 60.00 },
+                        { name: 'Whisky 12 Años Botella Premium', description: 'Servicio sellado con hielera y vasos', price_usd: 60.00 },
                         { name: 'Tabla de Quesos Madurados & Embutidos', description: 'Selección de quesos gourmet, aceitunas y galletas', price_usd: 20.00 }
                     ],
                     TIENDA: [
@@ -739,7 +940,7 @@ export default async function handler(req, res) {
                         { name: 'Alquiler de Caña y Carrete de Pesca', description: 'Equipo de pesca desde muelle o playa por día', price_usd: 20.00 }
                     ],
                     VEHICULOS: [
-                        { name: 'Alquiler Rústico 4x4 por Día (Toyota / Jeep)', description: 'Vehículo todoterreno con km libre e seguro básico', price_usd: 90.00 },
+                        { name: 'Alquiler Rústico 4x4 por Día (Toyota / Jeep)', description: 'Vehículo todoterreno con km libre y seguro básico', price_usd: 90.00 },
                         { name: 'Alquiler Carrito Eléctrico Urbano por Día', description: 'Vehículo ecológico de 4 puestos para dentro de la propiedad', price_usd: 45.00 }
                     ],
                     EVENTOS: [
@@ -748,20 +949,20 @@ export default async function handler(req, res) {
                     ],
                     HOUSEKEEPING: [
                         { name: 'Servicio de Limpieza Extra a Solicitud', description: 'Aseo completo de habitación fuera de horario', price_usd: 10.00 },
-                        { name: 'Cambio Adicional de Lencería y Toallas', description: 'Juego completo de sabanas y toallas limpias', price_usd: 5.00 }
+                        { name: 'Cambio Adicional de Lencería y Toallas', description: 'Juego completo de sábanas y toallas limpias', price_usd: 5.00 }
                     ]
                 };
 
                 const defaultsToSeed = DEFAULT_ITEMS[typeFilter];
                 if (defaultsToSeed) {
-                    for (const item of defaultsToSeed) {
-                        const itemId = 'cat_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6);
-                        await db.execute({
+                    await db.batch(
+                        defaultsToSeed.map(item => ({
                             sql: `INSERT INTO hotel_catalog_items (id, hotel_id, department_type, name, description, price_usd)
                                   VALUES (?, ?, ?, ?, ?, ?)`,
-                            args: [itemId, hotelId, typeFilter, item.name, item.description, item.price_usd]
-                        });
-                    }
+                            args: ['cat_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7), hotelId, typeFilter, item.name, item.description, item.price_usd]
+                        })),
+                        'write'
+                    );
                     catRes = await db.execute({ sql, args });
                 }
             }
@@ -794,7 +995,7 @@ export default async function handler(req, res) {
         }
 
         if (req.method === 'DELETE') {
-            const itemId = req.query.id;
+            const itemId = reqQuery.id;
             if (!itemId) return res.status(400).json({ error: 'itemId es requerido.' });
             await db.execute({ sql: 'DELETE FROM hotel_catalog_items WHERE id = ? AND hotel_id = ?', args: [itemId, hotelId] });
             return res.status(200).json({ message: 'Ítem eliminado.' });
@@ -811,14 +1012,16 @@ export default async function handler(req, res) {
             if (bCheck.rows.length === 0) return res.status(404).json({ error: 'Reserva no encontrada.' });
             const booking = bCheck.rows[0];
             const nowIso = new Date().toISOString();
-            await db.execute({
-                sql: "UPDATE bookings SET status = 'CHECKED_IN', actual_check_in = ? WHERE id = ? AND hotel_id = ?",
-                args: [nowIso, bookingId, hotelId]
-            });
-            await db.execute({
-                sql: "UPDATE rooms SET status = 'OCCUPIED' WHERE id = ? AND hotel_id = ?",
-                args: [booking.room_id, hotelId]
-            });
+            await db.batch([
+                {
+                    sql: "UPDATE bookings SET status = 'CHECKED_IN', actual_check_in = ? WHERE id = ? AND hotel_id = ?",
+                    args: [nowIso, bookingId, hotelId]
+                },
+                {
+                    sql: "UPDATE rooms SET status = 'OCCUPIED' WHERE id = ? AND hotel_id = ?",
+                    args: [booking.room_id, hotelId]
+                }
+            ], 'write');
             return res.status(200).json({ message: 'Check-in de reserva confirmado exitosamente.' });
         } catch (err) {
             console.error('Confirm check-in error:', err);
@@ -834,14 +1037,16 @@ export default async function handler(req, res) {
             const bCheck = await db.execute({ sql: 'SELECT * FROM bookings WHERE id = ? AND hotel_id = ?', args: [bookingId, hotelId] });
             if (bCheck.rows.length === 0) return res.status(404).json({ error: 'Reserva no encontrada.' });
             const booking = bCheck.rows[0];
-            await db.execute({
-                sql: "UPDATE bookings SET status = 'CANCELLED' WHERE id = ? AND hotel_id = ?",
-                args: [bookingId, hotelId]
-            });
-            await db.execute({
-                sql: "UPDATE rooms SET status = 'AVAILABLE' WHERE id = ? AND hotel_id = ?",
-                args: [booking.room_id, hotelId]
-            });
+            await db.batch([
+                {
+                    sql: "UPDATE bookings SET status = 'CANCELLED' WHERE id = ? AND hotel_id = ?",
+                    args: [bookingId, hotelId]
+                },
+                {
+                    sql: "UPDATE rooms SET status = 'AVAILABLE' WHERE id = ? AND hotel_id = ?",
+                    args: [booking.room_id, hotelId]
+                }
+            ], 'write');
             return res.status(200).json({ message: 'Reserva cancelada exitosamente.' });
         } catch (err) {
             console.error('Cancel booking error:', err);
@@ -849,13 +1054,23 @@ export default async function handler(req, res) {
         }
     }
 
+    if (urlPath.includes('/bookings/summary')) {
+        if (req.method !== 'GET') return res.status(405).json({ error: 'Método no permitido' });
+        const bookingId = reqQuery.bookingId;
+        if (!bookingId) return res.status(400).json({ error: 'bookingId es requerido.' });
+        const summary = await loadBookingSummary(hotelId, bookingId);
+        if (!summary) return res.status(404).json({ error: 'Reserva no encontrada.' });
+        return res.status(200).json(summary);
+    }
+
     if (urlPath.includes('/bookings')) {
         if (req.method === 'GET') {
-            const statusFilter = req.query.status;
+            const statusFilter = reqQuery.status;
             let sql = `
                 SELECT b.*, 
                        g.full_name as guest_name, g.document_type, g.document_id, g.phone as guest_phone,
-                       r.room_number, rt.name as room_type_name
+                       r.room_number, rt.name as room_type_name,
+                       COALESCE((SELECT SUM(ge.amount_usd) FROM guest_expenses ge WHERE ge.booking_id = b.id), 0) as total_expenses_usd
                 FROM bookings b
                 JOIN guests g ON b.guest_id = g.id
                 JOIN rooms r ON b.room_id = r.id
@@ -879,8 +1094,8 @@ export default async function handler(req, res) {
                     return res.status(400).json({ error: 'Habitación, Huésped y Fechas son requeridos.' });
                 }
 
-                const safeTotalUsd = isNaN(parseFloat(totalAmountUsd)) ? 0 : parseFloat(totalAmountUsd);
-                const safeDepositUsd = isNaN(parseFloat(depositUsd)) ? 0 : parseFloat(depositUsd);
+                const safeTotalUsd = isNaN(parseFloat(totalAmountUsd)) ? 0 : round2(parseFloat(totalAmountUsd));
+                const safeDepositUsd = isNaN(parseFloat(depositUsd)) ? 0 : Math.max(0, round2(parseFloat(depositUsd)));
 
                 const overlapCheck = await db.execute({
                     sql: `SELECT id FROM bookings
@@ -894,23 +1109,54 @@ export default async function handler(req, res) {
                 }
 
                 const bookingId = 'bk_' + Date.now();
+                const guestToken = generateGuestToken();
                 const initialStatus = isCheckInImmediate ? 'CHECKED_IN' : 'RESERVED';
                 const actualCheckIn = isCheckInImmediate ? new Date().toISOString() : null;
+                const roomStatus = isCheckInImmediate ? 'OCCUPIED' : 'RESERVED';
 
-                await db.execute({
-                    sql: `INSERT INTO bookings 
-                    (id, hotel_id, room_id, guest_id, check_in_date, check_out_date, actual_check_in, status, total_amount_usd, deposit_usd, notes)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-                    args: [bookingId, hotelId, roomId, guestId, checkInDate, checkOutDate, actualCheckIn, initialStatus, safeTotalUsd, safeDepositUsd, notes || '']
-                });
+                const bookingBatch = [
+                    {
+                        sql: `INSERT INTO bookings 
+                        (id, hotel_id, room_id, guest_id, check_in_date, check_out_date, actual_check_in, status, total_amount_usd, deposit_usd, guest_token, notes)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                        args: [bookingId, hotelId, roomId, guestId, checkInDate, checkOutDate, actualCheckIn, initialStatus, safeTotalUsd, safeDepositUsd, guestToken, notes || '']
+                    },
+                    {
+                        sql: 'UPDATE rooms SET status = ? WHERE id = ? AND hotel_id = ?',
+                        args: [roomStatus, roomId, hotelId]
+                    }
+                ];
 
-                if (isCheckInImmediate) {
-                    await db.execute({ sql: "UPDATE rooms SET status = 'OCCUPIED' WHERE id = ? AND hotel_id = ?", args: [roomId, hotelId] });
-                } else {
-                    await db.execute({ sql: "UPDATE rooms SET status = 'RESERVED' WHERE id = ? AND hotel_id = ?", args: [roomId, hotelId] });
+                if (safeDepositUsd > 0) {
+                    const bcvData = await getBcvRate(db);
+                    const bcvRate = Number(bcvData?.promedio || 40.0);
+                    bookingBatch.push({
+                        sql: `INSERT INTO guest_payments 
+                              (id, hotel_id, booking_id, method_name, amount_usd, amount_ves, bcv_rate, notes, status, registered_by_id, registered_by_name)
+                              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                        args: [
+                            'pay_dep_' + Date.now(),
+                            hotelId,
+                            bookingId,
+                            'Abono Inicial Check-in',
+                            safeDepositUsd,
+                            round2(safeDepositUsd * bcvRate),
+                            bcvRate,
+                            notes || 'Depósito inicial al registrar estadía',
+                            'VALIDATED',
+                            auth.userId,
+                            auth.name
+                        ]
+                    });
                 }
 
-                return res.status(201).json({ message: isCheckInImmediate ? 'Check-in realizado exitosamente.' : 'Reserva creada.', bookingId });
+                await db.batch(bookingBatch, 'write');
+
+                return res.status(201).json({
+                    message: isCheckInImmediate ? 'Check-in realizado exitosamente.' : 'Reserva creada.',
+                    bookingId,
+                    guestToken
+                });
             } catch (err) {
                 console.error('Create booking error:', err);
                 return res.status(500).json({ error: `Error al crear reserva: ${err.message}` });
@@ -920,30 +1166,73 @@ export default async function handler(req, res) {
 
     // Default Route: Rooms CRUD
     if (req.method === 'GET') {
-        // Auto-sync rooms status with active bookings to auto-repair any past state mismatch
-        await db.execute({
-            sql: `UPDATE rooms SET status = 'OCCUPIED' 
-                  WHERE hotel_id = ? AND status != 'OCCUPIED' 
-                  AND id IN (SELECT room_id FROM bookings WHERE hotel_id = ? AND status = 'CHECKED_IN')`,
-            args: [hotelId, hotelId]
-        });
-        await db.execute({
-            sql: `UPDATE rooms SET status = 'RESERVED' 
-                  WHERE hotel_id = ? AND status = 'AVAILABLE' 
-                  AND id IN (SELECT room_id FROM bookings WHERE hotel_id = ? AND status = 'RESERVED')`,
-            args: [hotelId, hotelId]
-        });
+        const includeBookings = reqQuery.include === 'bookings' || reqQuery.include === 'all';
+        const queries = [
+            db.execute({
+                sql: `SELECT r.*, rt.name as room_type_name, rt.base_price_usd, rt.capacity
+                      FROM rooms r
+                      JOIN room_types rt ON r.room_type_id = rt.id
+                      WHERE r.hotel_id = ?
+                      ORDER BY r.room_number ASC`,
+                args: [hotelId]
+            }),
+            db.execute({ sql: 'SELECT * FROM room_types WHERE hotel_id = ? ORDER BY name ASC', args: [hotelId] })
+        ];
 
-        const roomsRes = await db.execute({
-            sql: `SELECT r.*, rt.name as room_type_name, rt.base_price_usd, rt.capacity
-                  FROM rooms r
-                  JOIN room_types rt ON r.room_type_id = rt.id
-                  WHERE r.hotel_id = ?
-                  ORDER BY r.room_number ASC`,
-            args: [hotelId]
-        });
-        const typesRes = await db.execute({ sql: 'SELECT * FROM room_types WHERE hotel_id = ? ORDER BY name ASC', args: [hotelId] });
-        return res.status(200).json({ rooms: roomsRes.rows, roomTypes: typesRes.rows });
+        if (includeBookings) {
+            queries.push(
+                db.execute({
+                    sql: `SELECT b.*, 
+                                 g.full_name as guest_name, g.document_type, g.document_id, g.phone as guest_phone,
+                                 r.room_number, rt.name as room_type_name,
+                                 COALESCE((SELECT SUM(ge.amount_usd) FROM guest_expenses ge WHERE ge.booking_id = b.id), 0) as total_expenses_usd
+                          FROM bookings b
+                          JOIN guests g ON b.guest_id = g.id
+                          JOIN rooms r ON b.room_id = r.id
+                          JOIN room_types rt ON r.room_type_id = rt.id
+                          WHERE b.hotel_id = ?
+                          ORDER BY b.created_at DESC`,
+                    args: [hotelId]
+                })
+            );
+        } else {
+            queries.push(
+                db.execute({
+                    sql: "SELECT room_id, status FROM bookings WHERE hotel_id = ? AND status IN ('RESERVED', 'CHECKED_IN')",
+                    args: [hotelId]
+                })
+            );
+        }
+
+        const [roomsRes, typesRes, bookingsRes] = await Promise.all(queries);
+
+        // In-memory state sync check: only write to DB if actual drift detected
+        const checkedInIds = new Set();
+        const reservedIds = new Set();
+        for (const b of bookingsRes.rows) {
+            if (b.status === 'CHECKED_IN') checkedInIds.add(b.room_id);
+            else if (b.status === 'RESERVED') reservedIds.add(b.room_id);
+        }
+
+        const repairBatch = [];
+        for (const room of roomsRes.rows) {
+            if (checkedInIds.has(room.id) && room.status !== 'OCCUPIED') {
+                room.status = 'OCCUPIED';
+                repairBatch.push({ sql: "UPDATE rooms SET status = 'OCCUPIED' WHERE id = ? AND hotel_id = ?", args: [room.id, hotelId] });
+            } else if (!checkedInIds.has(room.id) && reservedIds.has(room.id) && room.status === 'AVAILABLE') {
+                room.status = 'RESERVED';
+                repairBatch.push({ sql: "UPDATE rooms SET status = 'RESERVED' WHERE id = ? AND hotel_id = ?", args: [room.id, hotelId] });
+            }
+        }
+        if (repairBatch.length > 0) {
+            await db.batch(repairBatch, 'write');
+        }
+
+        const payload = { rooms: roomsRes.rows, roomTypes: typesRes.rows };
+        if (includeBookings) {
+            payload.bookings = bookingsRes.rows;
+        }
+        return res.status(200).json(payload);
     }
 
     if (req.method === 'POST') {
@@ -975,7 +1264,7 @@ export default async function handler(req, res) {
 
     if (req.method === 'PUT') {
         const { action, typeId, typeName, basePriceUsd, capacity, roomId, roomNumber, roomTypeId, notes, status } = req.body || {};
-        
+
         if (action === 'update_type' || typeId) {
             if (!typeId || !typeName || basePriceUsd === undefined) return res.status(400).json({ error: 'ID, nombre y precio del tipo de habitación son requeridos.' });
             await db.execute({
@@ -994,13 +1283,13 @@ export default async function handler(req, res) {
                       notes = COALESCE(?, notes),
                       status = COALESCE(?, status)
                   WHERE id = ? AND hotel_id = ?`,
-            args: [roomNumber, roomTypeId, notes, status, roomId, hotelId]
+            args: [roomNumber ?? null, roomTypeId ?? null, notes ?? null, status ?? null, roomId, hotelId]
         });
         return res.status(200).json({ message: 'Habitación actualizada.' });
     }
 
     if (req.method === 'DELETE') {
-        const typeId = req.query.typeId;
+        const typeId = reqQuery.typeId;
         if (typeId) {
             const inUse = await db.execute({
                 sql: 'SELECT id FROM rooms WHERE room_type_id = ? AND hotel_id = ? LIMIT 1',
@@ -1013,8 +1302,15 @@ export default async function handler(req, res) {
             return res.status(200).json({ message: 'Tipo de habitación eliminado.' });
         }
 
-        const roomId = req.query.id;
+        const roomId = reqQuery.id;
         if (!roomId) return res.status(400).json({ error: 'ID de habitación requerido.' });
+        const hasBookings = await db.execute({
+            sql: 'SELECT id FROM bookings WHERE room_id = ? AND hotel_id = ? LIMIT 1',
+            args: [roomId, hotelId]
+        });
+        if (hasBookings.rows.length > 0) {
+            return res.status(400).json({ error: 'No se puede eliminar esta habitación porque tiene historial de reservas. Puede inhabilitarla en Mantenimiento.' });
+        }
         await db.execute({ sql: 'DELETE FROM rooms WHERE id = ? AND hotel_id = ?', args: [roomId, hotelId] });
         return res.status(200).json({ message: 'Habitación eliminada.' });
     }

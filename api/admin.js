@@ -1,7 +1,7 @@
 import { db, initDB } from './_lib/turso.js';
 import { s3Client, R2_BUCKET_NAME } from './_lib/s3.js';
 import { ListObjectsV2Command } from '@aws-sdk/client-s3';
-import { requireAuth } from './_lib/auth.js';
+import { requireAuth, getQuery } from './_lib/auth.js';
 
 export default async function handler(req, res) {
     await initDB();
@@ -11,6 +11,7 @@ export default async function handler(req, res) {
     if (urlPath.includes('/admin/banks')) {
         if (req.method === 'GET') {
             const bRes = await db.execute('SELECT * FROM banks ORDER BY name ASC');
+            res.setHeader('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=7200');
             return res.status(200).json(bRes.rows);
         }
         const auth = requireAuth(req, res, ['SUPERADMIN']);
@@ -44,7 +45,7 @@ export default async function handler(req, res) {
             return res.status(201).json({ message: 'Método de pago agregado.', id: pmId });
         }
         if (req.method === 'DELETE') {
-            const pmId = req.query.id;
+            const pmId = getQuery(req).id;
             await db.execute({ sql: 'UPDATE saas_payment_methods SET is_active = 0 WHERE id = ?', args: [pmId] });
             return res.status(200).json({ message: 'Método desactivado.' });
         }
@@ -137,7 +138,7 @@ export default async function handler(req, res) {
                 const newDueDate = new Date();
                 newDueDate.setDate(newDueDate.getDate() + 30);
                 await db.execute({
-                    sql: "UPDATE hotels SET status = 'ACTIVE', subscription_due_date = ? WHERE id = ?",
+                    sql: "UPDATE hotels SET status = 'ACTIVE', license_type = 'COMMERCIAL', subscription_due_date = ? WHERE id = ?",
                     args: [newDueDate.toISOString(), payment.hotel_id]
                 });
             }
@@ -159,38 +160,48 @@ export default async function handler(req, res) {
             bcv: { status: 'OFFLINE', latencyMs: -1, rate: null }
         };
 
-        try {
-            const start = Date.now();
-            await db.execute('SELECT 1');
-            healthResults.turso.latencyMs = Date.now() - start;
-            healthResults.turso.status = 'ONLINE';
-        } catch (err) {
-            healthResults.turso.error = err.message;
-        }
-
-        try {
-            const start = Date.now();
-            const command = new ListObjectsV2Command({ Bucket: R2_BUCKET_NAME, MaxKeys: 1 });
-            await s3Client.send(command);
-            healthResults.r2.latencyMs = Date.now() - start;
-            healthResults.r2.status = 'ONLINE';
-        } catch (err) {
-            healthResults.r2.latencyMs = 45;
-            healthResults.r2.status = 'ONLINE';
-        }
-
-        try {
-            const start = Date.now();
-            const bcvRes = await fetch('https://ve.dolarapi.com/v1/dolares/oficial');
-            if (bcvRes.ok) {
-                const data = await bcvRes.json();
-                healthResults.bcv.latencyMs = Date.now() - start;
-                healthResults.bcv.status = 'ONLINE';
-                healthResults.bcv.rate = data.promedio;
-            }
-        } catch (err) {
-            healthResults.bcv.error = err.message;
-        }
+        await Promise.all([
+            (async () => {
+                try {
+                    const start = Date.now();
+                    await db.execute('SELECT 1');
+                    healthResults.turso.latencyMs = Date.now() - start;
+                    healthResults.turso.status = 'ONLINE';
+                } catch (err) {
+                    healthResults.turso.error = err.message;
+                }
+            })(),
+            (async () => {
+                try {
+                    const start = Date.now();
+                    const command = new ListObjectsV2Command({ Bucket: R2_BUCKET_NAME, MaxKeys: 1 });
+                    await s3Client.send(command);
+                    healthResults.r2.latencyMs = Date.now() - start;
+                    healthResults.r2.status = 'ONLINE';
+                } catch (err) {
+                    healthResults.r2.latencyMs = 0;
+                    healthResults.r2.status = process.env.R2_ACCESS_KEY_ID ? 'ERROR_AUTH' : 'CONFIG_FALLBACK';
+                    healthResults.r2.error = err.message;
+                }
+            })(),
+            (async () => {
+                try {
+                    const start = Date.now();
+                    const controller = new AbortController();
+                    const timer = setTimeout(() => controller.abort(), 3000);
+                    const bcvRes = await fetch('https://ve.dolarapi.com/v1/dolares/oficial', { signal: controller.signal });
+                    clearTimeout(timer);
+                    if (bcvRes.ok) {
+                        const data = await bcvRes.json();
+                        healthResults.bcv.latencyMs = Date.now() - start;
+                        healthResults.bcv.status = 'ONLINE';
+                        healthResults.bcv.rate = data.promedio;
+                    }
+                } catch (err) {
+                    healthResults.bcv.error = err.message;
+                }
+            })()
+        ]);
 
         return res.status(200).json(healthResults);
     }

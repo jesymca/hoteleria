@@ -9,11 +9,12 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash TEXT NOT NULL,
     role TEXT CHECK(role IN ('SUPERADMIN', 'HOTEL_ADMIN', 'HOTEL_STAFF')) NOT NULL,
     phone TEXT,
+    hotel_id TEXT,
     department_id TEXT,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
--- 2. Hoteles y Posadas (Tenants Multi-tenant)
+-- 2. Hoteles y Posadas (Tenants Multi-tenant + Vitrina Pública)
 CREATE TABLE IF NOT EXISTS hotels (
     id TEXT PRIMARY KEY,
     owner_id TEXT NOT NULL REFERENCES users(id),
@@ -25,20 +26,33 @@ CREATE TABLE IF NOT EXISTS hotels (
     status TEXT CHECK(status IN ('TRIAL', 'ACTIVE', 'OVERDUE', 'SUSPENDED')) DEFAULT 'TRIAL',
     trial_ends_at DATETIME,
     subscription_due_date DATETIME,
-    primary_color TEXT DEFAULT '#0d6efd',
+    primary_color TEXT DEFAULT '#0F4C4C',
     dark_mode INTEGER DEFAULT 0,
     social_links TEXT,
+    check_in_time TEXT DEFAULT '15:00',
+    check_out_time TEXT DEFAULT '12:00',
+    license_type TEXT DEFAULT 'COMMERCIAL',
+    invoice_prefix TEXT DEFAULT 'FAC-',
+    invoice_next_number INTEGER DEFAULT 1,
+    invoice_header_notes TEXT DEFAULT '',
+    invoice_footer_notes TEXT DEFAULT '',
+    invoice_show_logo INTEGER DEFAULT 1,
+    city_state TEXT DEFAULT '',
+    whatsapp TEXT DEFAULT '',
+    public_tagline TEXT DEFAULT '',
+    public_description TEXT DEFAULT '',
+    public_services TEXT DEFAULT '[]',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
--- 3. Catálogo Oficial de 31 Bancos Nacionales de Venezuela
+-- 3. Catálogo Oficial de Bancos Nacionales de Venezuela
 CREATE TABLE IF NOT EXISTS banks (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     code TEXT UNIQUE NOT NULL,
     name TEXT NOT NULL
 );
 
--- 4. Ajustes Globales SaaS (Tarifa mensual, Días de prueba, Tasa BCV caché)
+-- 4. Ajustes Globales SaaS (Tarifa mensual, Días de prueba, Versión esquema, BCV caché)
 CREATE TABLE IF NOT EXISTS saas_settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL,
@@ -69,12 +83,12 @@ CREATE TABLE IF NOT EXISTS saas_payments (
     approved_at DATETIME
 );
 
--- 7. Departamentos / Áreas Internas del Hotel (Restaurante, Bar, Limpieza, etc.)
+-- 7. Departamentos / Áreas Internas del Hotel
 CREATE TABLE IF NOT EXISTS hotel_departments (
     id TEXT PRIMARY KEY,
     hotel_id TEXT NOT NULL REFERENCES hotels(id),
     name TEXT NOT NULL,
-    type TEXT CHECK(type IN ('HOUSEKEEPING', 'RESTAURANT', 'BAR', 'SPA', 'LAUNDRY', 'STORE', 'EXCURSION', 'OTHER')) DEFAULT 'OTHER',
+    type TEXT DEFAULT 'OTHER',
     is_active INTEGER DEFAULT 1,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
@@ -94,7 +108,7 @@ CREATE TABLE IF NOT EXISTS rooms (
     hotel_id TEXT NOT NULL REFERENCES hotels(id),
     room_type_id TEXT NOT NULL REFERENCES room_types(id),
     room_number TEXT NOT NULL,
-    status TEXT CHECK(status IN ('AVAILABLE', 'OCCUPIED', 'CLEANING', 'MAINTENANCE')) DEFAULT 'AVAILABLE',
+    status TEXT CHECK(status IN ('AVAILABLE', 'RESERVED', 'OCCUPIED', 'CLEANING', 'MAINTENANCE', 'OUT_OF_SERVICE')) DEFAULT 'AVAILABLE',
     notes TEXT,
     cleaned_by TEXT,
     cleaned_at DATETIME,
@@ -127,6 +141,7 @@ CREATE TABLE IF NOT EXISTS bookings (
     status TEXT CHECK(status IN ('RESERVED', 'CHECKED_IN', 'CHECKED_OUT', 'CANCELLED')) DEFAULT 'RESERVED',
     total_amount_usd REAL NOT NULL,
     deposit_usd REAL DEFAULT 0,
+    guest_token TEXT,
     notes TEXT,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
@@ -155,20 +170,61 @@ CREATE TABLE IF NOT EXISTS invoices (
     total_usd REAL NOT NULL,
     bcv_rate REAL NOT NULL,
     total_ves REAL NOT NULL,
+    payment_status TEXT CHECK(payment_status IN ('PAID', 'PENDING', 'CREDIT', 'VOIDED', 'REFUNDED')) DEFAULT 'PAID',
+    payment_method_id TEXT,
+    notes TEXT,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
--- 14. Calificación Pública de Hoteles (1 a 5 estrellas para Carrusel Landing)
+-- 14. Formas de Pago del Hotel
+CREATE TABLE IF NOT EXISTS hotel_payment_methods (
+    id TEXT PRIMARY KEY,
+    hotel_id TEXT NOT NULL REFERENCES hotels(id),
+    name TEXT NOT NULL,
+    type TEXT CHECK(type IN ('CASH_USD', 'CASH_VES', 'TRANSFER', 'PAGO_MOVIL', 'POS', 'ZELLE', 'OTHER')) NOT NULL,
+    bank_name TEXT,
+    account_details TEXT,
+    requires_admin_validation INTEGER DEFAULT 1,
+    is_active INTEGER DEFAULT 1,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 15. Pagos de Huéspedes & Auditoría
+CREATE TABLE IF NOT EXISTS guest_payments (
+    id TEXT PRIMARY KEY,
+    hotel_id TEXT NOT NULL REFERENCES hotels(id),
+    booking_id TEXT NOT NULL REFERENCES bookings(id),
+    invoice_id TEXT REFERENCES invoices(id),
+    payment_method_id TEXT REFERENCES hotel_payment_methods(id),
+    method_name TEXT NOT NULL,
+    amount_usd REAL NOT NULL,
+    amount_ves REAL NOT NULL,
+    bcv_rate REAL NOT NULL,
+    reference_number TEXT,
+    bank_origin TEXT,
+    proof_url TEXT,
+    notes TEXT,
+    status TEXT CHECK(status IN ('PENDING_VALIDATION', 'VALIDATED', 'REJECTED')) DEFAULT 'VALIDATED',
+    registered_by_id TEXT REFERENCES users(id),
+    registered_by_name TEXT,
+    validated_by_id TEXT REFERENCES users(id),
+    validated_by_name TEXT,
+    validated_at DATETIME,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 16. Calificación Pública de Hoteles (1 a 5 estrellas)
 CREATE TABLE IF NOT EXISTS hotel_ratings (
     id TEXT PRIMARY KEY,
     hotel_id TEXT NOT NULL REFERENCES hotels(id),
+    booking_id TEXT,
     rating INTEGER CHECK(rating BETWEEN 1 AND 5) NOT NULL,
     comment TEXT,
     reviewer_name TEXT,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
--- 15. Catálogo de Productos y Servicios por Departamento/Área (Restaurante, Bar, Spa, Peluquería, Taxis, Lanchas, etc.)
+-- 17. Catálogo de Productos y Servicios por Departamento/Área
 CREATE TABLE IF NOT EXISTS hotel_catalog_items (
     id TEXT PRIMARY KEY,
     hotel_id TEXT NOT NULL REFERENCES hotels(id),
@@ -181,7 +237,7 @@ CREATE TABLE IF NOT EXISTS hotel_catalog_items (
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
--- 16. Permisos Granulares de Staff por Departamento/Tipo de Servicio
+-- 18. Permisos Granulares de Staff
 CREATE TABLE IF NOT EXISTS staff_permissions (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL REFERENCES users(id),
@@ -191,3 +247,22 @@ CREATE TABLE IF NOT EXISTS staff_permissions (
     UNIQUE(user_id, department_type)
 );
 
+-- Índices de Rendimiento Multi-Tenant
+CREATE INDEX IF NOT EXISTS idx_users_hotel_id ON users(hotel_id);
+CREATE INDEX IF NOT EXISTS idx_hotels_owner_id ON hotels(owner_id);
+CREATE INDEX IF NOT EXISTS idx_hotels_status ON hotels(status);
+CREATE INDEX IF NOT EXISTS idx_departments_hotel ON hotel_departments(hotel_id, is_active);
+CREATE INDEX IF NOT EXISTS idx_room_types_hotel ON room_types(hotel_id);
+CREATE INDEX IF NOT EXISTS idx_rooms_hotel ON rooms(hotel_id, status);
+CREATE INDEX IF NOT EXISTS idx_guests_hotel_doc ON guests(hotel_id, document_id);
+CREATE INDEX IF NOT EXISTS idx_bookings_hotel_status ON bookings(hotel_id, status);
+CREATE INDEX IF NOT EXISTS idx_bookings_room_status ON bookings(room_id, status);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_bookings_guest_token ON bookings(guest_token);
+CREATE INDEX IF NOT EXISTS idx_expenses_booking ON guest_expenses(booking_id);
+CREATE INDEX IF NOT EXISTS idx_invoices_hotel ON invoices(hotel_id);
+CREATE INDEX IF NOT EXISTS idx_hpm_hotel ON hotel_payment_methods(hotel_id);
+CREATE INDEX IF NOT EXISTS idx_gpay_hotel_status ON guest_payments(hotel_id, status);
+CREATE INDEX IF NOT EXISTS idx_ratings_hotel ON hotel_ratings(hotel_id);
+CREATE INDEX IF NOT EXISTS idx_ratings_booking ON hotel_ratings(booking_id);
+CREATE INDEX IF NOT EXISTS idx_catalog_hotel_dept ON hotel_catalog_items(hotel_id, department_type);
+CREATE INDEX IF NOT EXISTS idx_staff_perms_user ON staff_permissions(user_id, hotel_id);

@@ -20,6 +20,17 @@ export function verifyToken(req) {
     }
 }
 
+export function getQuery(req) {
+    if (req && req.query && typeof req.query === 'object') {
+        return req.query;
+    }
+    try {
+        return Object.fromEntries(new URL(req?.url || '/', 'http://localhost').searchParams.entries());
+    } catch {
+        return {};
+    }
+}
+
 export function requireAuth(req, res, roles = []) {
     const decoded = verifyToken(req);
     if (!decoded) {
