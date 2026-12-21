@@ -1,6 +1,7 @@
 import { createClient } from '@libsql/client';
 import bcrypt from 'bcryptjs';
 import { generateGuestToken } from './folio-math.js';
+import { appendEjemploSeed } from './seed-ejemplo.js';
 
 const url = process.env.TURSO_DATABASE_URL || 'libsql://hoteleria-herrejose.aws-ap-northeast-1.turso.io';
 const authToken = process.env.TURSO_AUTH_TOKEN || 'eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9.eyJhIjoicnciLCJpYXQiOjE3ODkzMDU5NjYsImlkIjoiMDFhMDlhZjEtZDAwMS03M2YwLThmOTYtN2E1YzkzMTI2NDIwIiwia2lkIjoidnM2Yl9rSmo5eXJSQkdqMXQ0WWhBUnlWcVg0Tmx6LXp2elhYeHVLQnV6RSIsInJpZCI6ImU2ZmYzZjc5LWM0MDQtNDU5MC04OWE0LTA0ZDViMmFjYWQ0ZSJ9.RrSC_Z3gX5fGq--mdPp5eD8cgDAgfyTW9kW01CKF2-ntDQaxMQSxfbp4Vq7TyFzwKg44Dz3PQ7XY6wxYlIZTDw';
@@ -10,7 +11,7 @@ export const db = createClient({
     authToken
 });
 
-const SCHEMA_VERSION = '2026_v4';
+const SCHEMA_VERSION = '2026_v5';
 let isInitialized = false;
 let initPromise = null;
 
@@ -385,12 +386,14 @@ async function runSchemaAndSeed() {
     ], 'write');
 
     // 6. Seed Banks, SaaS Settings & Payment Methods if needed
-    const [bankCheck, pmCheck, superCheck, testHotelUserCheck, testHotelCheck] = await Promise.all([
+    const [bankCheck, pmCheck, superCheck, testHotelUserCheck, testHotelCheck, ejemploUserCheck, ejemploHotelCheck] = await Promise.all([
         db.execute('SELECT COUNT(*) as cnt FROM banks'),
         db.execute('SELECT COUNT(*) as cnt FROM saas_payment_methods'),
         db.execute({ sql: 'SELECT id FROM users WHERE email = ?', args: ['herrejose@gmail.com'] }),
         db.execute({ sql: 'SELECT id FROM users WHERE email = ? OR name = ?', args: ['hotel_prueba@example.com', 'hotel_prueba'] }),
-        db.execute({ sql: 'SELECT id, public_tagline FROM hotels WHERE id = ?', args: ['htl_prueba'] })
+        db.execute({ sql: 'SELECT id, public_tagline FROM hotels WHERE id = ?', args: ['htl_prueba'] }),
+        db.execute({ sql: 'SELECT id FROM users WHERE email = ? OR name = ?', args: ['hotel@ejemplo.com', 'hotel@ejemplo'] }),
+        db.execute({ sql: 'SELECT id FROM hotels WHERE id = ?', args: ['htl_ejemplo'] })
     ]);
 
     if (Number(bankCheck.rows[0].cnt) === 0) {
@@ -438,7 +441,8 @@ async function runSchemaAndSeed() {
 
     const seedBatch = [
         "INSERT OR IGNORE INTO saas_settings (key, value) VALUES ('monthly_fee_usd', '20.00')",
-        "INSERT OR IGNORE INTO saas_settings (key, value) VALUES ('trial_days', '30')"
+        "INSERT OR IGNORE INTO saas_settings (key, value) VALUES ('trial_days', '30')",
+        "INSERT OR IGNORE INTO saas_settings (key, value) VALUES ('google_client_id', '')"
     ];
 
     if (Number(pmCheck.rows[0].cnt) === 0) {
@@ -458,7 +462,7 @@ async function runSchemaAndSeed() {
         );
     }
 
-    const needsDefaultUsers = superCheck.rows.length === 0 || testHotelUserCheck.rows.length === 0 || testHotelCheck.rows.length === 0;
+    const needsDefaultUsers = superCheck.rows.length === 0 || testHotelUserCheck.rows.length === 0 || testHotelCheck.rows.length === 0 || ejemploUserCheck.rows.length === 0 || ejemploHotelCheck.rows.length === 0;
     const defaultHash = needsDefaultUsers ? await bcrypt.hash('MyJ01012023', 10) : null;
 
     if (superCheck.rows.length === 0) {
@@ -589,6 +593,21 @@ async function runSchemaAndSeed() {
                 JSON.stringify(['Restaurante', 'Bar & Coctelería', 'Piscina', 'Playa / Club de Playa', 'WiFi Alta Velocidad'])
             ]
         });
+    }
+
+    // Seed complete showcase hotel "hotel@ejemplo" (10 rooms, 8 guests, varied POS consumptions)
+    let ejemploAdminId = 'usr_hotel_ejemplo';
+    if (ejemploUserCheck.rows.length === 0) {
+        seedBatch.push({
+            sql: 'INSERT OR IGNORE INTO users (id, name, email, password_hash, role, phone, hotel_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            args: [ejemploAdminId, 'hotel@ejemplo', 'hotel@ejemplo.com', defaultHash, 'HOTEL_ADMIN', '+584145550199', 'htl_ejemplo']
+        });
+    } else {
+        ejemploAdminId = String(ejemploUserCheck.rows[0].id);
+    }
+
+    if (ejemploHotelCheck.rows.length === 0) {
+        appendEjemploSeed(seedBatch, { defaultHash, hotelAdminId: ejemploAdminId });
     }
 
     // Backfill guest_token on any pre-existing bookings missing one
