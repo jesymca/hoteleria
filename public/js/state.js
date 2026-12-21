@@ -1,4 +1,7 @@
-// State Management Module for SPA
+// State Management Module for SPA (with Bootstrap & Short-TTL In-Memory Cache)
+let memoryBootstrap = null;
+let memoryBootstrapTime = 0;
+
 export const State = {
     tokenKey: 'saas_hotel_jwt',
     userKey: 'saas_hotel_user',
@@ -21,10 +24,16 @@ export const State = {
 
     getBcvRate() {
         const b = localStorage.getItem(this.bcvKey);
-        return b ? JSON.parse(b) : { promedio: 40.0, fechaActualizacion: new Date().toISOString() };
+        return b ? JSON.parse(b) : { promedio: 40.0, fechaActualizacion: null, _fetchedAt: 0 };
     },
 
-    setSession(token, user, hotel) {
+    isBcvStale(maxAgeMs = 600000) {
+        const b = this.getBcvRate();
+        if (!b || !b._fetchedAt) return true;
+        return (Date.now() - Number(b._fetchedAt)) > maxAgeMs;
+    },
+
+    setSession(token, user, hotel, bootstrap = null) {
         localStorage.setItem(this.tokenKey, token);
         localStorage.setItem(this.userKey, JSON.stringify(user));
         if (hotel) {
@@ -32,6 +41,31 @@ export const State = {
         } else {
             localStorage.removeItem(this.hotelKey);
         }
+        if (bootstrap) {
+            this.setBootstrap(bootstrap);
+        }
+    },
+
+    setBootstrap(data) {
+        memoryBootstrap = data;
+        memoryBootstrapTime = Date.now();
+        if (data && data.bcvRate) {
+            this.setBcvRate(data.bcvRate);
+        }
+    },
+
+    getBootstrap(maxAgeMs = 25000) {
+        if (!memoryBootstrap) return null;
+        if (Date.now() - memoryBootstrapTime > maxAgeMs) {
+            memoryBootstrap = null;
+            return null;
+        }
+        return memoryBootstrap;
+    },
+
+    invalidateCache() {
+        memoryBootstrap = null;
+        memoryBootstrapTime = 0;
     },
 
     setHotel(hotel) {
@@ -41,13 +75,17 @@ export const State = {
     },
 
     setBcvRate(rateData) {
-        localStorage.setItem(this.bcvKey, JSON.stringify(rateData));
+        localStorage.setItem(this.bcvKey, JSON.stringify({
+            ...rateData,
+            _fetchedAt: Date.now()
+        }));
     },
 
     clearSession() {
         localStorage.removeItem(this.tokenKey);
         localStorage.removeItem(this.userKey);
         localStorage.removeItem(this.hotelKey);
+        this.invalidateCache();
     },
 
     isAuthenticated() {
@@ -91,9 +129,11 @@ export const State = {
 
     toggleDarkMode(isDark) {
         if (isDark) {
+            document.documentElement.setAttribute('data-theme', 'dark');
             document.body.setAttribute('data-theme', 'dark');
             localStorage.setItem('theme', 'dark');
         } else {
+            document.documentElement.removeAttribute('data-theme');
             document.body.removeAttribute('data-theme');
             localStorage.setItem('theme', 'light');
         }
@@ -102,6 +142,7 @@ export const State = {
     initTheme() {
         const saved = localStorage.getItem('theme');
         if (saved === 'dark') {
+            document.documentElement.setAttribute('data-theme', 'dark');
             document.body.setAttribute('data-theme', 'dark');
         }
     }

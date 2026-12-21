@@ -1,4 +1,45 @@
-// PDF Generation Service using jsPDF and autoTable
+// PDF Generation Service using Lazy-Loaded jsPDF and autoTable
+let pdfLibsPromise = null;
+
+function loadScript(src) {
+    return new Promise((resolve, reject) => {
+        const existing = document.querySelector(`script[src="${src}"]`);
+        if (existing) {
+            if (existing.dataset.loaded === '1') {
+                resolve();
+            } else {
+                existing.addEventListener('load', () => resolve(), { once: true });
+                existing.addEventListener('error', () => reject(new Error(`No se pudo cargar ${src}`)), { once: true });
+            }
+            return;
+        }
+        const script = document.createElement('script');
+        script.src = src;
+        script.async = true;
+        script.onload = () => {
+            script.dataset.loaded = '1';
+            resolve();
+        };
+        script.onerror = () => reject(new Error(`No se pudo cargar ${src}`));
+        document.head.appendChild(script);
+    });
+}
+
+async function ensurePDFLibsLoaded() {
+    if (window.jspdf && window.jspdf.jsPDF && window.jspdf.jsPDF.API && window.jspdf.jsPDF.API.autoTable) {
+        return;
+    }
+    if (!pdfLibsPromise) {
+        pdfLibsPromise = (async () => {
+            await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
+            await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js');
+        })().catch((err) => {
+            pdfLibsPromise = null;
+            throw err;
+        });
+    }
+    return pdfLibsPromise;
+}
 
 async function fetchImageAsDataURL(url) {
     if (!url) return null;
@@ -36,11 +77,16 @@ async function fetchImageAsDataURL(url) {
 }
 
 export const PDFService = {
+    preload() {
+        ensurePDFLibsLoaded().catch(() => {});
+    },
+
     async generateInvoicePDF(hotel, booking, invoice, expenses = []) {
+        await ensurePDFLibsLoaded();
         const { jsPDF } = window.jspdf;
         const doc = new jsPDF();
 
-        const primaryColor = hotel.primary_color || '#0d6efd';
+        const primaryColor = hotel.primary_color || '#0F4C4C';
 
         // Header Background Bar
         doc.setFillColor(primaryColor);
@@ -158,12 +204,12 @@ export const PDFService = {
         doc.setTextColor(50, 50, 50);
         doc.text(`Subtotal Hospedaje: $${Number(invoice.subtotal_usd || invoice.subtotalUsd).toFixed(2)} USD`, 196, finalY, { align: 'right' });
         doc.text(`Total Consumos Extras: $${Number(invoice.total_expenses_usd || invoice.totalExpensesUsd || 0).toFixed(2)} USD`, 196, finalY + 5, { align: 'right' });
-        
+
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(10);
-        doc.setTextColor(13, 110, 253);
+        doc.setTextColor(15, 76, 76);
         doc.text(`TOTAL GENERAL USD: $${Number(invoice.total_usd || invoice.totalUsd).toFixed(2)} USD`, 196, finalY + 12, { align: 'right' });
-        
+
         doc.setFontSize(10);
         doc.setTextColor(25, 135, 84);
         doc.text(`TOTAL EN BOLÍVARES: Bs. ${Number(invoice.total_ves || invoice.totalVes).toFixed(2)}`, 196, finalY + 18, { align: 'right' });
@@ -175,9 +221,9 @@ export const PDFService = {
                         rawStatus === 'VOIDED' ? 'ANULADA / NULA' :
                         rawStatus === 'REFUNDED' ? 'DEVOLUCIÓN / NOTA DE CRÉDITO' : 'PAGADO';
 
-        const pColor = rawStatus === 'PAID' ? [25, 135, 84] :
-                       rawStatus === 'CREDIT' ? [255, 193, 7] :
-                       rawStatus === 'VOIDED' ? [220, 53, 69] : [111, 66, 193];
+        const pColor = rawStatus === 'PAID' ? [4, 120, 87] :
+                       rawStatus === 'CREDIT' ? [217, 119, 6] :
+                       rawStatus === 'VOIDED' ? [185, 28, 28] : [109, 40, 217];
 
         doc.setFillColor(...pColor);
         doc.roundedRect(14, finalY, 95, 16, 2, 2, 'F');

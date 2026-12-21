@@ -3,62 +3,137 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Sistema de Control y Gestión de Hotelería y Posadas en Venezuela</title>
-    <meta name="description" content="Plataforma SaaS para el control de reservas, habitaciones, consumos extras, facturación en bolívares a la tasa oficial BCV y gestión hotelera en Venezuela.">
-    
-    <!-- Favicon SVG & PNG Fallback -->
-    <link rel="icon" type="image/svg+xml" href="img/logo.svg">
-    <link rel="alternate icon" type="image/png" href="img/logo.png">
-    
-    <!-- Bootstrap 5.3 & Icons -->
+    <title>Hotelería Venezuela | Gestión SaaS y Buscador de Posadas</title>
+    <meta name="description" content="Software SaaS para hoteles y posadas en Venezuela: rack en vivo, reservas, facturación PDF a tasa oficial BCV y buscador público de alojamientos.">
+    <meta name="robots" id="metaRobots" content="index, follow">
+    <meta name="theme-color" content="#0F4C4C">
+    <link rel="canonical" href="https://hoteleria-herrejose.vercel.app/">
+
+    <!-- Favicon & PWA Manifest -->
+    <link rel="icon" href="/favicon.ico" sizes="32x32">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180">
+    <link rel="manifest" href="/site.webmanifest">
+
+    <!-- Open Graph / Social Preview -->
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://hoteleria-herrejose.vercel.app/">
+    <meta property="og:title" content="Hotelería Venezuela | Gestión SaaS y Buscador de Posadas">
+    <meta property="og:description" content="Control en tiempo real de hoteles y posadas con facturación a tasa oficial BCV y buscador público para descubrir ofertas de alojamiento.">
+    <meta property="og:image" content="https://hoteleria-herrejose.vercel.app/img/og-image.png">
+    <meta property="og:image:type" content="image/png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="Hotelería Venezuela - Plataforma SaaS de Control Hotelero y Directorio de Posadas">
+    <meta property="og:locale" content="es_VE">
+    <meta property="og:site_name" content="Hotelería Venezuela">
+
+    <!-- Twitter / X Card -->
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="Hotelería Venezuela | Gestión SaaS y Buscador de Posadas">
+    <meta name="twitter:description" content="Control en tiempo real de hoteles y posadas con facturación a tasa oficial BCV y buscador público de alojamientos en Venezuela.">
+    <meta name="twitter:image" content="https://hoteleria-herrejose.vercel.app/img/og-image.png">
+    <meta name="twitter:image:alt" content="Hotelería Venezuela - Plataforma SaaS de Control Hotelero y Directorio de Posadas">
+
+    <!-- Schema.org JSON-LD -->
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "Organization",
+          "@id": "https://hoteleria-herrejose.vercel.app/#organization",
+          "name": "Hotelería Venezuela",
+          "url": "https://hoteleria-herrejose.vercel.app/",
+          "logo": {
+            "@type": "ImageObject",
+            "url": "https://hoteleria-herrejose.vercel.app/img/icon-512.png"
+          }
+        },
+        {
+          "@type": "WebSite",
+          "@id": "https://hoteleria-herrejose.vercel.app/#website",
+          "url": "https://hoteleria-herrejose.vercel.app/",
+          "name": "Hotelería Venezuela",
+          "description": "Plataforma SaaS de gestión hotelera y directorio público de hoteles y posadas en Venezuela.",
+          "inLanguage": "es-VE",
+          "publisher": {
+            "@id": "https://hoteleria-herrejose.vercel.app/#organization"
+          },
+          "potentialAction": {
+            "@type": "SearchAction",
+            "target": "https://hoteleria-herrejose.vercel.app/#busca-un-hotel?q={search_term_string}",
+            "query-input": "required name=search_term_string"
+          }
+        },
+        {
+          "@type": "SoftwareApplication",
+          "name": "Hotelería Venezuela SaaS",
+          "applicationCategory": "BusinessApplication",
+          "operatingSystem": "Web",
+          "url": "https://hoteleria-herrejose.vercel.app/",
+          "description": "Control de habitaciones en vivo, prevención de sobreventa, POS de 35 áreas y facturación en Bolívares calculada a tasa oficial BCV.",
+          "offers": {
+            "@type": "Offer",
+            "price": "20.00",
+            "priceCurrency": "USD"
+          },
+          "provider": {
+            "@id": "https://hoteleria-herrejose.vercel.app/#organization"
+          }
+        }
+      ]
+    }
+    </script>
+
+    <!-- Bootstrap 5.3 & Unified Icons (Bootstrap Icons) -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
-    
-    <!-- Google Fonts - Inter -->
+
+    <!-- Editorial Typography: Fraunces Display + Plus Jakarta Sans Body + JetBrains Mono Data -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
-    
+    <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,600..800;1,9..144,600&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+
     <!-- Google Identity Services SDK -->
     <script src="https://accounts.google.com/gsi/client" async defer></script>
 
-    <!-- App Custom Styles -->
-    <link rel="stylesheet" href="css/app.css">
-
-    <!-- jsPDF & autoTable CDN -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+    <!-- Frozen Foundation Tokens & App Styles -->
+    <link rel="stylesheet" href="/css/foundation.css">
+    <link rel="stylesheet" href="/css/app.css">
 </head>
 <body>
 
     <!-- Top Navigation Bar -->
-    <nav class="navbar navbar-expand-lg sticky-top navbar-custom px-3">
-        <div class="container-fluid">
-            <a class="navbar-brand d-flex align-items-center gap-2 fw-bold text-primary py-1" href="#inicio" id="navBrandLink">
-                <img src="img/logo.png" alt="Logo Hotel" class="brand-logo" id="navBrandLogo">
-                <span class="brand-title text-truncate max-w-xs" id="navBrandText">Hotelería Venezuela</span>
-            </a>
-            
-            <button class="navbar-toggler btn-sm" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNavContent">
-                <span class="navbar-toggler-icon"></span>
-            </button>
-            
-            <div class="collapse navbar-collapse" id="navbarNavContent">
-                <!-- Dynamic Nav Menu loaded by router.js -->
+    <header>
+        <nav class="navbar navbar-expand-lg sticky-top navbar-custom px-3" aria-label="Navegación principal">
+            <div class="container-fluid">
+                <a class="navbar-brand d-flex align-items-center gap-2 py-1 text-decoration-none" href="#inicio" id="navBrandLink">
+                    <img src="/img/logo.svg" alt="Emblema Hotelería Venezuela" class="brand-logo" id="navBrandLogo" width="36" height="36">
+                    <span class="brand-title text-truncate max-w-xs" id="navBrandText">Hotelería Venezuela</span>
+                </a>
+
+                <button class="navbar-toggler btn-sm" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNavContent" aria-controls="navbarNavContent" aria-expanded="false" aria-label="Alternar menú de navegación">
+                    <span class="navbar-toggler-icon"></span>
+                </button>
+
+                <div class="collapse navbar-collapse" id="navbarNavContent">
+                    <!-- Dynamic Nav Menu loaded by router.js -->
+                </div>
             </div>
-        </div>
-    </nav>
+        </nav>
+    </header>
 
     <!-- Toast Notification Container -->
-    <div id="toastContainer"></div>
+    <div id="toastContainer" aria-live="polite" aria-atomic="true"></div>
 
     <!-- Dynamic Bootstrap Modal Container -->
-    <div class="modal fade" id="dynamicModal" tabindex="-1" aria-hidden="true">
+    <div class="modal fade" id="dynamicModal" tabindex="-1" aria-hidden="true" aria-labelledby="dynamicModalTitle">
         <div class="modal-dialog modal-dialog-centered modal-lg">
-            <div class="modal-content border-0 shadow-lg rounded-4">
+            <div class="modal-content shadow-lg">
                 <div class="modal-header border-0 pb-0">
                     <h5 class="modal-title fw-bold" id="dynamicModalTitle">Título</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar ventana"></button>
                 </div>
                 <div class="modal-body" id="dynamicModalBody">
                     <!-- Modal Body HTML -->
@@ -70,106 +145,306 @@
         </div>
     </div>
 
-    <!-- LANDING PAGE PUBLIC CONTAINER -->
-    <div id="landingContainer">
-        <!-- Hero Banner -->
-        <section class="hero-section text-center">
+    <!-- PUBLIC PORTAL & HOSPITALITY CROSSROADS -->
+    <main id="landingContainer">
+        <!-- Asymmetric Split Editorial Hero -->
+        <section class="hero-editorial">
             <div class="container">
-                <span class="badge bg-light text-primary px-3 py-2 rounded-pill fw-semibold mb-3">
-                    <i class="bi bi-shield-check me-1"></i>Software SaaS 100% Hecho para Posadas y Hoteles en Venezuela
-                </span>
-                <h1 class="display-4 fw-extrabold mb-3">Control Total de su Hotel, Posada o Cabaña en Un Solo Lugar</h1>
-                <p class="lead max-w-2xl mx-auto mb-4 opacity-90">
-                    Gestión en tiempo real de habitaciones, reservas, consumos en restaurante/bar, facturación profesional en Bolívares convertida a la Tasa Oficial BCV y almacenamiento en la nube Cloudflare R2.
-                </p>
-                <div class="d-flex justify-content-center gap-3 flex-wrap">
-                    <button class="btn btn-light btn-lg px-4 fw-bold text-primary shadow" id="btnHeroRegister">
-                        <i class="bi bi-rocket-takeoff-fill me-2"></i>Registrar Mi Hotel (30 Días Gratis)
-                    </button>
-                    <button class="btn btn-outline-light btn-lg px-4 fw-semibold" id="btnHeroLogin">
-                        <i class="bi bi-box-arrow-in-right me-2"></i>Iniciar Sesión
-                    </button>
+                <div class="row align-items-center g-4 g-lg-5">
+                    <div class="col-lg-7">
+                        <span class="hero-eyebrow mb-3">
+                            <i class="bi bi-stars" aria-hidden="true"></i>Software Hotelero SaaS &amp; Vitrina Turística Nacional
+                        </span>
+                        <h1 class="hero-title">
+                            Hospitalidad de alto nivel, control en vivo <em>y vitrina abierta al viajero</em>
+                        </h1>
+                        <p class="hero-lead mb-4">
+                            Administra habitaciones, check-in directo, consumos en 35 áreas y facturas PDF convertidas al cambio oficial BCV — mientras conectas tu hotel o posada con viajeros que buscan alojamiento en toda Venezuela.
+                        </p>
+                        <div class="d-flex flex-wrap gap-3 align-items-center">
+                            <button type="button" class="btn btn-accent btn-lg px-4" id="btnHeroRegister">
+                                <i class="bi bi-rocket-takeoff-fill me-2" aria-hidden="true"></i>Registrar Mi Hotel (30 Días Gratis)
+                            </button>
+                            <a href="#busca-un-hotel" class="btn btn-outline-light btn-lg px-4" id="btnHeroDirectory">
+                                <i class="bi bi-search-heart me-2" aria-hidden="true"></i>Busca un Hotel
+                            </a>
+                            <button type="button" class="btn btn-link text-light text-decoration-none fw-semibold px-2" id="btnHeroLogin">
+                                <i class="bi bi-box-arrow-in-right me-1" aria-hidden="true"></i>Acceso Hoteles
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="col-lg-5">
+                        <aside class="hero-showcase-panel" aria-label="Resumen operativo del ecosistema">
+                            <div class="d-flex justify-content-between align-items-center mb-3">
+                                <div>
+                                    <span class="text-uppercase small fw-bold text-muted" style="letter-spacing: 0.06em;">Ecosistema Conectado</span>
+                                    <h2 class="h5 fw-bold mb-0 mt-1" style="font-family: var(--font-body);">Operación &amp; Conversión BCV</h2>
+                                </div>
+                                <span class="badge rounded-pill text-bg-success px-3 py-2 font-mono-num" id="heroBcvSnapshot">
+                                    <i class="bi bi-broadcast me-1" aria-hidden="true"></i>En línea
+                                </span>
+                            </div>
+
+                            <div class="row g-2 mb-3">
+                                <div class="col-6">
+                                    <div class="hero-mini-tile">
+                                        <span class="small text-muted d-block">Rack Visual</span>
+                                        <strong class="fs-5 text-success font-mono-num">Tiempo Real</strong>
+                                        <span class="small d-block text-muted mt-1"><i class="bi bi-check-circle-fill text-success me-1" aria-hidden="true"></i>Cero sobreventa</span>
+                                    </div>
+                                </div>
+                                <div class="col-6">
+                                    <div class="hero-mini-tile">
+                                        <span class="small text-muted d-block">Factura PDF</span>
+                                        <strong class="fs-5 text-primary font-mono-num">USD / VES</strong>
+                                        <span class="small d-block text-muted mt-1"><i class="bi bi-currency-exchange text-warning me-1" aria-hidden="true"></i>Tasa Oficial BCV</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="hero-mini-tile d-flex align-items-center justify-content-between">
+                                <div>
+                                    <strong class="d-block">Portal Público de Ofertas</strong>
+                                    <span class="small text-muted">Tarifas por noche, servicios y contacto directo</span>
+                                </div>
+                                <a href="#destacados" class="btn btn-sm btn-primary">
+                                    Explorar <i class="bi bi-arrow-down-short" aria-hidden="true"></i>
+                                </a>
+                            </div>
+                        </aside>
+                    </div>
                 </div>
             </div>
         </section>
 
-        <!-- System Key Features Section -->
-        <section class="py-5 bg-white">
-            <div class="container py-4">
-                <div class="text-center mb-5">
-                    <h2 class="fw-bold">Potencia Incomparable para la Hostelería Venezolana</h2>
-                    <p class="text-muted">Diseñado con las mejores prácticas del mercado SaaS global</p>
+        <!-- Asymmetric Bento Grid Platform Showcase -->
+        <section class="py-5" id="beneficios">
+            <div class="container py-3">
+                <div class="row align-items-end mb-4 g-3">
+                    <div class="col-lg-8">
+                        <span class="text-uppercase fw-bold small" style="color: var(--color-secondary); letter-spacing: 0.08em;">Arquitectura de Alto Rendimiento</span>
+                        <h2 class="display-6 fw-bold mt-1 mb-0">Diseñado para la realidad operativa hotelera en Venezuela</h2>
+                    </div>
+                    <div class="col-lg-4 text-lg-end">
+                        <p class="text-muted mb-0">Velocidad optimizada multi-hotel, control financiero granular y presencia turística.</p>
+                    </div>
                 </div>
 
-                <div class="row g-4">
-                    <div class="col-md-4">
-                        <div class="card h-100 border-0 shadow-sm p-4 rounded-4">
-                            <div class="rounded-circle bg-primary bg-opacity-10 text-primary p-3 d-inline-block mb-3" style="width: fit-content;">
-                                <i class="bi bi-grid-3x3-gap-fill fs-2"></i>
-                            </div>
-                            <h4 class="fw-bold">Rack Visual e Interactivo</h4>
-                            <p class="text-muted mb-0">Tablero en cuadrícula con estados en vivo: Disponible 🟢, Ocupado 🔴, En Limpieza por Mucamas 🟡 y Mantenimiento 🟠. Prevención automática de sobreventa.</p>
+                <div class="bento-grid">
+                    <article class="bento-item bento-span-7 bento-featured">
+                        <div class="icon-plate bg-primary text-white mb-3">
+                            <i class="bi bi-grid-3x3-gap-fill" aria-hidden="true"></i>
                         </div>
-                    </div>
+                        <h3 class="h4 fw-bold mb-2">Rack Visual Interactivo &amp; Control de Mucamas</h3>
+                        <p class="text-muted mb-3">
+                            Visualiza habitaciones disponibles, reservadas, ocupadas, en limpieza y mantenimiento desde un tablero único. Previene sobreventas al instante y permite a tus camareras liberar habitaciones con un solo toque.
+                        </p>
+                        <div class="d-flex flex-wrap gap-2">
+                            <span class="service-pill-badge"><i class="bi bi-door-open" aria-hidden="true"></i>Check-in Directo</span>
+                            <span class="service-pill-badge"><i class="bi bi-stars" aria-hidden="true"></i>Panel Mucamas</span>
+                            <span class="service-pill-badge"><i class="bi bi-shield-check" aria-hidden="true"></i>Auditoría de Pagos</span>
+                        </div>
+                    </article>
 
-                    <div class="col-md-4">
-                        <div class="card h-100 border-0 shadow-sm p-4 rounded-4">
-                            <div class="rounded-circle bg-success bg-opacity-10 text-success p-3 d-inline-block mb-3" style="width: fit-content;">
-                                <i class="bi bi-currency-exchange fs-2"></i>
-                            </div>
-                            <h4 class="fw-bold">Facturación & Tasa BCV</h4>
-                            <p class="text-muted mb-0">Generación de comprobantes y recibos de hospedaje en PDF con conversión automática a Bolívares (VES) usando la API de la Tasa Oficial BCV en tiempo real.</p>
+                    <article class="bento-item bento-span-5 bento-accent">
+                        <div class="icon-plate text-dark mb-3" style="background-color: var(--color-accent-soft); color: var(--color-accent);">
+                            <i class="bi bi-currency-exchange" aria-hidden="true"></i>
                         </div>
-                    </div>
+                        <h3 class="h4 fw-bold mb-2">Facturación Dual USD / VES (BCV)</h3>
+                        <p class="text-muted mb-0">
+                            Genera comprobantes PDF personalizados con el logotipo de tu establecimiento, prefijo fiscal correlativo y conversión exacta en Bolívares calculada a la Tasa Oficial BCV en caché de alta velocidad.
+                        </p>
+                    </article>
 
-                    <div class="col-md-4">
-                        <div class="card h-100 border-0 shadow-sm p-4 rounded-4">
-                            <div class="rounded-circle bg-warning bg-opacity-10 text-warning p-3 d-inline-block mb-3" style="width: fit-content;">
-                                <i class="bi bi-cloud-arrow-up-fill fs-2"></i>
-                            </div>
-                            <h4 class="fw-bold">Tus datos siempre seguros</h4>
-                            <p class="text-muted mb-0">Subida directa de logotipos y comprobantes mediante URLs prefirmadas de Cloudflare R2 sin retrasos del servidor y con base de datos libSQL ultra rápida.</p>
+                    <article class="bento-item bento-span-4">
+                        <div class="icon-plate mb-3" style="background-color: rgba(196, 104, 63, 0.14); color: var(--color-secondary);">
+                            <i class="bi bi-shop-window" aria-hidden="true"></i>
                         </div>
-                    </div>
+                        <h3 class="h5 fw-bold mb-2">35 Módulos POS por Áreas</h3>
+                        <p class="text-muted small mb-0">
+                            Carga consumos de restaurante, bar, spa, lanchas, taxis o daypass directo a la cuenta de cada habitación con importación masiva CSV.
+                        </p>
+                    </article>
+
+                    <article class="bento-item bento-span-4">
+                        <div class="icon-plate mb-3" style="background-color: var(--color-primary-soft); color: var(--color-primary);">
+                            <i class="bi bi-people-fill" aria-hidden="true"></i>
+                        </div>
+                        <h3 class="h5 fw-bold mb-2">Roles y Permisos Granulares</h3>
+                        <p class="text-muted small mb-0">
+                            Separa Staff Administrativo, Recepción y Personal Operativo configurando exactamente qué pagos, facturas y áreas POS puede gestionar cada usuario.
+                        </p>
+                    </article>
+
+                    <article class="bento-item bento-span-4">
+                        <div class="icon-plate mb-3" style="background-color: rgba(4, 120, 87, 0.12); color: #047857;">
+                            <i class="bi bi-compass-fill" aria-hidden="true"></i>
+                        </div>
+                        <h3 class="h5 fw-bold mb-2">Punto de Encuentro Turístico</h3>
+                        <p class="text-muted small mb-0">
+                            Tu posada u hotel aparece en el buscador público con tipos de habitación, precios de referencia, servicios activos y contacto directo por WhatsApp.
+                        </p>
+                    </article>
                 </div>
             </div>
         </section>
 
-        <!-- Hotels Carousel & Visitor Rating Section -->
-        <section class="py-5">
-            <div class="container py-4">
-                <div class="text-center mb-5">
-                    <h2 class="fw-bold"><i class="bi bi-stars text-warning me-2"></i>Hoteles & Posadas Destacadas</h2>
-                    <p class="text-muted">Establecimientos que confían en nuestro sistema. ¡Valora tu experiencia de estadía!</p>
+        <!-- Featured Hotels & Rating Section -->
+        <section class="py-5" id="destacados">
+            <div class="container py-2">
+                <div class="d-flex justify-content-between align-items-end flex-wrap gap-3 mb-4">
+                    <div>
+                        <span class="text-uppercase fw-bold small" style="color: var(--color-accent); letter-spacing: 0.08em;">Comunidad Verificada</span>
+                        <h2 class="fw-bold mb-1"><i class="bi bi-award-fill text-warning me-2" aria-hidden="true"></i>Hoteles &amp; Posadas Destacadas</h2>
+                        <p class="text-muted mb-0">Establecimientos mejor valorados por huéspedes y viajeros en nuestra red.</p>
+                    </div>
+                    <a href="#busca-un-hotel" class="btn btn-outline-primary btn-sm">
+                        <i class="bi bi-funnel me-1" aria-hidden="true"></i>Ir al Buscador Completo
+                    </a>
                 </div>
 
                 <div class="row g-4" id="landingHotelCarouselContainer">
-                    <div class="text-center py-4 text-muted"><div class="spinner-border text-primary"></div><p>Cargando posadas afiliadas...</p></div>
+                    <!-- Skeleton Loader initially (replaced smoothly without layout shift) -->
+                    <div class="col-12 col-md-6 col-lg-4">
+                        <div class="skeleton-card" aria-busy="true" aria-label="Cargando establecimientos destacados">
+                            <div class="skeleton-line mb-3" style="height: 22px; width: 65%;"></div>
+                            <div class="skeleton-line mb-2" style="height: 14px; width: 90%;"></div>
+                            <div class="skeleton-line" style="height: 36px; width: 45%;"></div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-md-6 col-lg-4 d-none d-md-block">
+                        <div class="skeleton-card" aria-hidden="true">
+                            <div class="skeleton-line mb-3" style="height: 22px; width: 60%;"></div>
+                            <div class="skeleton-line mb-2" style="height: 14px; width: 85%;"></div>
+                            <div class="skeleton-line" style="height: 36px; width: 45%;"></div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-md-6 col-lg-4 d-none d-lg-block">
+                        <div class="skeleton-card" aria-hidden="true">
+                            <div class="skeleton-line mb-3" style="height: 22px; width: 70%;"></div>
+                            <div class="skeleton-line mb-2" style="height: 14px; width: 80%;"></div>
+                            <div class="skeleton-line" style="height: 36px; width: 45%;"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- "Busca un Hotel" Live Directory & Crossroads Section -->
+        <section class="py-5 search-directory-shell" id="busca-un-hotel">
+            <div class="container py-3">
+                <div class="row align-items-end mb-4 g-3">
+                    <div class="col-lg-8">
+                        <span class="text-uppercase fw-bold small" style="color: var(--color-primary); letter-spacing: 0.08em;">Encrucijada de Alojamientos</span>
+                        <h2 class="fw-bold mb-1"><i class="bi bi-search-heart-fill text-primary me-2" aria-hidden="true"></i>Busca un Hotel</h2>
+                        <p class="text-muted mb-0">Explora en tiempo real por nombre del hotel o posada, estado, ofertas de habitaciones o servicios disponibles.</p>
+                    </div>
+                    <div class="col-lg-4 text-lg-end">
+                        <span class="badge bg-primary rounded-pill px-3 py-2 font-mono-num" id="directoryResultsBadge">
+                            Cargando catálogo...
+                        </span>
+                    </div>
+                </div>
+
+                <!-- Live Filter & Runtime Search Box -->
+                <div class="search-control-box mb-4">
+                    <div class="row g-3 align-items-end">
+                        <div class="col-md-6 col-lg-5">
+                            <label for="dirSearchInput" class="form-label small fw-bold text-uppercase text-muted mb-1">Buscar hotel, zona o habitación</label>
+                            <div class="input-group">
+                                <span class="input-group-text bg-transparent border-end-0 text-primary"><i class="bi bi-search" aria-hidden="true"></i></span>
+                                <input type="search" class="form-control border-start-0 ps-0" id="dirSearchInput" placeholder="Ej: El Caribe, Suite, Margarita, Piscina, Cabaña...">
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-3 col-lg-3">
+                            <label for="dirMaxPriceSelect" class="form-label small fw-bold text-uppercase text-muted mb-1">Presupuesto por noche</label>
+                            <select class="form-select" id="dirMaxPriceSelect">
+                                <option value="">Cualquier tarifa</option>
+                                <option value="50">Hasta $50 USD / noche</option>
+                                <option value="100">Hasta $100 USD / noche</option>
+                                <option value="200">Hasta $200 USD / noche</option>
+                            </select>
+                        </div>
+                        <div class="col-6 col-md-3 col-lg-3">
+                            <label for="dirSortSelect" class="form-label small fw-bold text-uppercase text-muted mb-1">Ordenar por</label>
+                            <select class="form-select" id="dirSortSelect">
+                                <option value="rating">Mejor valorados</option>
+                                <option value="price_asc">Menor tarifa primero</option>
+                                <option value="services_desc">Mayor variedad de servicios</option>
+                            </select>
+                        </div>
+                        <div class="col-12 col-lg-1 d-grid">
+                            <button type="button" class="btn btn-outline-secondary" id="dirResetFiltersBtn" title="Limpiar filtros de búsqueda" aria-label="Limpiar filtros">
+                                <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="mt-3 pt-3 border-top">
+                        <span class="small fw-bold text-muted d-block mb-2">Filtrar por servicios y comodidades ofrecidas:</span>
+                        <div class="d-flex flex-wrap gap-2" id="dirServiceChipsContainer" role="group" aria-label="Filtros por servicios">
+                            <button type="button" class="filter-chip active" data-service="">Todos los servicios</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Live Filtered Hotel Directory Grid -->
+                <div class="row g-4" id="directoryResultsGrid">
+                    <div class="col-12 col-md-6">
+                        <div class="skeleton-card" aria-busy="true">
+                            <div class="skeleton-line mb-3" style="height: 24px; width: 55%;"></div>
+                            <div class="skeleton-line mb-2" style="height: 16px; width: 90%;"></div>
+                            <div class="skeleton-line" style="height: 38px; width: 40%;"></div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-md-6">
+                        <div class="skeleton-card" aria-hidden="true">
+                            <div class="skeleton-line mb-3" style="height: 24px; width: 55%;"></div>
+                            <div class="skeleton-line mb-2" style="height: 16px; width: 90%;"></div>
+                            <div class="skeleton-line" style="height: 38px; width: 40%;"></div>
+                        </div>
+                    </div>
                 </div>
             </div>
         </section>
 
         <!-- Footer -->
-        <footer class="bg-dark text-light py-4 border-top border-secondary">
-            <div class="container text-center">
-                <p class="mb-2">&copy; 2026 Sistema SaaS de Control y Gestión de Hotelería y Posadas en Venezuela. Todos los derechos reservados.</p>
-                <div class="small">
-                    <a href="/terms" class="text-light me-3 text-decoration-none">Términos y Condiciones</a>
-                    <a href="/privacy" class="text-light me-3 text-decoration-none">Política de Privacidad</a>
+        <footer class="py-5 border-top" style="background-color: #0B1F1F; color: #FAF7F2;">
+            <div class="container">
+                <div class="row g-4 align-items-center">
+                    <div class="col-md-7 text-center text-md-start">
+                        <div class="d-flex align-items-center justify-content-center justify-content-md-start gap-2 mb-2">
+                            <img src="/img/logo.svg" alt="Hotelería Venezuela" width="28" height="28" loading="lazy" style="border-radius: 6px;">
+                            <strong class="fs-5" style="font-family: var(--font-heading);">Hotelería Venezuela</strong>
+                        </div>
+                        <p class="small mb-0 opacity-75">&copy; 2026 Sistema SaaS de Control y Gestión de Hotelería y Posadas en Venezuela. Todos los derechos reservados.</p>
+                    </div>
+                    <div class="col-md-5 text-center text-md-end small">
+                        <a href="#destacados" class="text-light me-3 text-decoration-none">Destacados</a>
+                        <a href="#busca-un-hotel" class="text-light me-3 text-decoration-none">Busca un Hotel</a>
+                        <a href="/terms" class="text-light me-3 text-decoration-none">Términos</a>
+                        <a href="/privacy" class="text-light text-decoration-none">Privacidad</a>
+                    </div>
                 </div>
             </div>
         </footer>
-    </div>
+    </main>
 
     <!-- MAIN SPA APP VIEW CONTAINER (Loaded dynamically by Router) -->
     <main class="container py-4 d-none" id="mainContentContainer">
         <!-- Views rendered here -->
     </main>
 
+    <!-- GUEST DIGITAL FOLIO & RATING PORTAL (?estadia=TOKEN) -->
+    <section class="d-none" id="guestPortalContainer" aria-label="Cuenta Digital del Huésped">
+        <!-- Rendered dynamically by GuestPortal -->
+    </section>
+
     <!-- Bootstrap 5 JS Bundle -->
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" defer></script>
 
     <!-- Application ES Modules -->
-    <script type="module" src="js/app.js"></script>
+    <script type="module" src="/js/app.js"></script>
 </body>
 </html>

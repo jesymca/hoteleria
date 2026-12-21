@@ -1,9 +1,19 @@
-// API Client Wrapper - Centralized HTTP client for Serverless Functions
+// API Client Wrapper - Request Deduplication & Automatic Cache Invalidation
 import { State } from './state.js';
+
+const inFlightGets = new Map();
 
 export const API = {
     async request(endpoint, options = {}) {
-        const url = `/api/${endpoint.replace(/^\//, '')}`;
+        const method = (options.method || 'GET').toUpperCase();
+        const normalizedEndpoint = endpoint.replace(/^\//, '');
+        const url = `/api/${normalizedEndpoint}`;
+
+        // Deduplicate concurrent identical GET requests
+        if (method === 'GET' && inFlightGets.has(url)) {
+            return inFlightGets.get(url);
+        }
+
         const headers = {
             'Content-Type': 'application/json',
             ...(options.headers || {})
@@ -16,6 +26,7 @@ export const API = {
 
         const config = {
             ...options,
+            method,
             headers
         };
 
@@ -23,25 +34,52 @@ export const API = {
             config.body = JSON.stringify(options.body);
         }
 
-        try {
-            const response = await fetch(url, config);
-            const data = await response.json().catch(() => ({}));
+        const execPromise = (async () => {
+            try {
+                const response = await fetch(url, config);
+                const data = await response.json().catch(() => ({}));
 
-            if (!response.ok) {
-                if (response.status === 401 && !url.includes('/auth/login')) {
-                    // Session expired
-                    State.clearSession();
-                    window.location.hash = '#login';
-                    throw new Error('Sesión expirada. Por favor inicie sesión nuevamente.');
+                if (!response.ok) {
+                    if (response.status === 401 && !url.includes('/auth/login')) {
+                        State.clearSession();
+                        window.location.hash = '#login';
+                        throw new Error('Sesión expirada. Por favor inicie sesión nuevamente.');
+                    }
+                    throw new Error(data.error || `Error ${response.status}: Ocurrió un fallo en la solicitud.`);
                 }
-                throw new Error(data.error || `Error ${response.status}: Ocurrió un fallo en la solicitud.`);
-            }
 
-            return data;
-        } catch (error) {
-            console.error(`API Error [${endpoint}]:`, error);
-            throw error;
+                // Any mutation invalidates optimistic bootstrap snapshot and broadcasts live sync
+                if (method !== 'GET') {
+                    State.invalidateCache();
+                    const pingPayload = { endpoint, method, ts: Date.now() };
+                    try {
+                        if (typeof BroadcastChannel !== 'undefined') {
+                            const ch = new BroadcastChannel('hoteleria_live_sync');
+                            ch.postMessage(pingPayload);
+                            ch.close();
+                        }
+                    } catch {}
+                    try {
+                        localStorage.setItem('hoteleria_sync_ping', JSON.stringify(pingPayload));
+                    } catch {}
+                }
+
+                return data;
+            } catch (error) {
+                console.error(`API Error [${endpoint}]:`, error);
+                throw error;
+            } finally {
+                if (method === 'GET') {
+                    inFlightGets.delete(url);
+                }
+            }
+        })();
+
+        if (method === 'GET') {
+            inFlightGets.set(url, execPromise);
         }
+
+        return execPromise;
     },
 
     get(endpoint) {

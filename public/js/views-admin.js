@@ -1,6 +1,7 @@
 // SuperAdmin Views Module (Tariffs, Payment Approvals, Hotels Directory, Banks, Payment Methods, Live Health Monitor)
 import { API } from './api.js';
 import { UI } from './ui.js';
+import { State } from './state.js';
 
 export const ViewsAdmin = {
     // 1. TARIFAS Y CONFIGURACIÓN SAAS
@@ -175,10 +176,26 @@ export const ViewsAdmin = {
 
     // 3. DIRECTORIO GLOBAL DE COMERCIOS Y LICENCIAS
     async renderComercios(container) {
-        container.innerHTML = `<div class="text-center py-5"><div class="spinner-border text-primary"></div></div>`;
+        const boot = State.getBootstrap();
+        if (!boot || !boot.hotels) {
+            container.innerHTML = `
+                <div class="surface-card p-4" aria-busy="true">
+                    <div class="skeleton-line mb-3" style="height: 26px; width: 320px;"></div>
+                    <div class="skeleton-line mb-2" style="height: 18px; width: 100%;"></div>
+                    <div class="skeleton-line mb-2" style="height: 18px; width: 100%;"></div>
+                    <div class="skeleton-line" style="height: 18px; width: 85%;"></div>
+                </div>
+            `;
+        }
 
         try {
-            const hotels = await API.get('/admin/hotels');
+            let hotels;
+            if (boot && boot.hotels) {
+                hotels = boot.hotels;
+                State.invalidateCache();
+            } else {
+                hotels = await API.get('/admin/hotels');
+            }
 
             let html = `
                 <div class="d-flex justify-content-between align-items-center mb-4">

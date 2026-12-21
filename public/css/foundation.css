@@ -1,0 +1,115 @@
+/* FROZEN FOUNDATION TOKENS — CARIBE EDITORIAL HOSPITALITY (LIGHT + DARK) */
+:root {
+  /* Core Palette (>=3 Distinct Hues) */
+  --color-primary: #0F4C4C;
+  --color-primary-hover: #0B3838;
+  --color-primary-soft: rgba(15, 76, 76, 0.09);
+  --color-secondary: #C4683F;
+  --color-accent: #D97706;
+  --color-accent-soft: rgba(217, 119, 6, 0.12);
+
+  /* Canvas & Surface Hierarchy */
+  --color-bg: #FAF7F2;
+  --color-surface: #FFFFFF;
+  --color-inset: #F3EDE4;
+  --color-text: #1C1917;
+  --color-text-muted: #57534E;
+  --color-border: rgba(28, 25, 23, 0.11);
+  --navbar-bg: rgba(250, 247, 242, 0.88);
+  --glass-bg: rgba(255, 255, 255, 0.84);
+
+  /* Status Semantics */
+  --color-success: #047857;
+  --color-danger: #B91C1C;
+  --color-warning: #B45309;
+  --color-info: #0369A1;
+  --color-purple: #6D28D9;
+
+  /* Typography Scale */
+  --font-heading: 'Fraunces', Georgia, serif;
+  --font-body: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  /* Spacing Base (4px rhythm) */
+  --space-base: 4px;
+
+  /* Semantic Radius Cascade (shell >= surface >= inset >= control >= tight) */
+  --radius-1: 8px;
+  --radius-2: 10px;
+  --radius-3: 12px;
+  --radius-4: 16px;
+  --radius-5: 24px;
+
+  --radius-shell: var(--radius-5);
+  --radius-surface: var(--radius-4);
+  --radius-inset: var(--radius-3);
+  --radius-control: var(--radius-2);
+  --radius-tight: var(--radius-1);
+  --radius-pill: 9999px;
+
+  /* Motion Choreography */
+  --ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-smooth: cubic-bezier(0.25, 1, 0.5, 1);
+  --duration-fast: 150ms;
+  --duration-normal: 260ms;
+
+  /* Multi-layer Elevation (Max blur <= 20px) */
+  --shadow-sm: 0 1px 3px rgba(28, 25, 23, 0.06), 0 1px 2px rgba(28, 25, 23, 0.04);
+  --shadow-md: 0 8px 18px -4px rgba(15, 76, 76, 0.09), 0 2px 6px -1px rgba(28, 25, 23, 0.05);
+  --shadow-stacked: 0 1px 0 rgba(255, 255, 255, 0.8) inset, 0 8px 18px -6px rgba(15, 76, 76, 0.12);
+
+  /* Bootstrap Token Bridge */
+  --primary-color: var(--color-primary);
+  --primary-hover: var(--color-primary-hover);
+  --bg-main: var(--color-bg);
+  --card-bg: var(--color-surface);
+  --text-color: var(--color-text);
+  --text-muted: var(--color-text-muted);
+  --border-color: var(--color-border);
+  --bs-primary: #0F4C4C;
+  --bs-primary-rgb: 15, 76, 76;
+  --bs-link-color: #0F4C4C;
+  --bs-link-hover-color: #0B3838;
+  --bs-body-bg: var(--color-bg);
+  --bs-body-color: var(--color-text);
+  --bs-font-sans-serif: var(--font-body);
+}
+
+/* Layered Dark Mode Override */
+[data-theme="dark"],
+body[data-theme="dark"] {
+  --color-primary: #2DD4BF;
+  --color-primary-hover: #14B8A6;
+  --color-primary-soft: rgba(45, 212, 191, 0.12);
+  --color-secondary: #FB923C;
+  --color-accent: #FBBF24;
+  --color-accent-soft: rgba(251, 191, 36, 0.14);
+
+  --color-bg: #0B1212;
+  --color-surface: #131E1E;
+  --color-inset: #192828;
+  --color-text: #F5F2EB;
+  --color-text-muted: #A8B3B1;
+  --color-border: rgba(245, 242, 235, 0.12);
+  --navbar-bg: rgba(11, 18, 18, 0.90);
+  --glass-bg: rgba(19, 30, 30, 0.88);
+
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 10px 20px -4px rgba(0, 0, 0, 0.55);
+  --shadow-stacked: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 10px 20px -6px rgba(0, 0, 0, 0.6);
+
+  --primary-color: var(--color-primary);
+  --primary-hover: var(--color-primary-hover);
+  --bg-main: var(--color-bg);
+  --card-bg: var(--color-surface);
+  --text-color: var(--color-text);
+  --text-muted: var(--color-text-muted);
+  --border-color: var(--color-border);
+  --bs-primary: #14B8A6;
+  --bs-primary-rgb: 20, 184, 166;
+  --bs-body-bg: var(--color-bg);
+  --bs-body-color: var(--color-text);
+  --bs-card-bg: var(--color-surface);
+  --bs-table-bg: var(--color-surface);
+  --bs-table-color: var(--color-text);
+}
