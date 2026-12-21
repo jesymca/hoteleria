@@ -4,7 +4,7 @@
 
 ---
 
-## 1. Índice Rápido de Archivos y Anclas Exactas (v2026_v4)
+## 1. Índice Rápido de Archivos y Anclas Exactas (v2026_v5)
 
 | Necesitas tocar... | Archivo exacto | Anclas / Líneas verificadas |
 | :--- | :--- | :--- |
@@ -18,8 +18,8 @@
 | **API Operativa del Hotel** | `api/ops.js` | `/sync`: L95 · `/rooms/status`: L154 · `/bookings/checkout`: L185 · `/payment-methods`: L300 · `/guest-payments`: L370 · `/guests`: L500 · `/expenses`: L543 · `/departments`: L591 · `/catalog` + `/catalog/charge`: L712 · `/bookings` + `/bookings/summary`: L1005 · `/rooms`: L1167 |
 | **Cuenta Digital del Huésped y Calificación** | `api/folio.js` | `GET /api/folio?token=...` (o `onlyVersion=1`) · `POST /api/folio` (`hotel_ratings`) |
 | **Contabilidad Única de Estadía** | `api/_lib/folio-math.js` | `computeBookingFinancials`, `generateGuestToken`, `round2` |
-| **Esquema DB y Migración Fast-Path** | `api/_lib/turso.js` / `schema.sql` | `SCHEMA_VERSION = '2026_v4'`, `initDB()` + 18 índices |
-| **Auth + Bootstrap + Tasa BCV** | `api/auth.js`, `api/_lib/bcv.js`, `api/_lib/auth.js` | `buildBootstrapPayload`, `getBcvRate`, `getQuery(req)` |
+| **Esquema DB y Migración Fast-Path** | `api/_lib/turso.js`, `schema.sql`, `seed-ejemplo.js` | `SCHEMA_VERSION = '2026_v5'`, `initDB()`, 18 índices y semilla `hotel@ejemplo` |
+| **Auth + Bootstrap + Tasa BCV + Google OAuth** | `api/auth.js`, `api/_lib/bcv.js`, `api/_lib/auth.js` | `buildBootstrapPayload`, `/google-config`, `getBcvRate`, `getQuery(req)` |
 | **Build SEO, PWA y Verificación JS** | `scripts/build-seo.mjs` | Actualiza `canonical`, `sitemap.xml`, `robots.txt`, JSON-LD y valida sintaxis (`npm run build`) |
 
 ---

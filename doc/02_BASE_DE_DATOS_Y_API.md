@@ -1,4 +1,4 @@
-# 02 — Base de Datos (Turso `2026_v4`) y Contratos API
+# 02 — Base de Datos (Turso `2026_v5`) y Contratos API
 
 ## 1. Esquema Relacional (`api/_lib/schema.sql`)
 
@@ -6,7 +6,7 @@
 | :--- | :--- | :--- |
 | `users` | SuperAdmin, Admins y Staff | `role IN ('SUPERADMIN', 'HOTEL_ADMIN', 'HOTEL_STAFF')`, `hotel_id`, `department_id` |
 | `hotels` | Comercios afiliados y vitrina pública | `status IN ('TRIAL', 'ACTIVE', 'OVERDUE', 'SUSPENDED')`, `license_type` (`COMMERCIAL`, `COURTESY`, `TRIAL`), `invoice_*` (cabecera PDF/correlativo), `city_state`, `whatsapp`, `public_tagline`, `public_description`, `public_services` (JSON array) |
-| `banks` / `saas_settings` / `saas_payment_methods` / `saas_payments` | Núcleo SaaS del SuperAdmin | 31 bancos venezolanos, tarifa SaaS (`monthly_fee_usd`), días de prueba (`trial_days`), `schema_version = '2026_v4'`, `bcv_cached_rate` |
+| `banks` / `saas_settings` / `saas_payment_methods` / `saas_payments` | Núcleo SaaS del SuperAdmin | 31 bancos venezolanos, tarifa SaaS (`monthly_fee_usd`), días de prueba (`trial_days`), `google_client_id`, `schema_version = '2026_v5'`, `bcv_cached_rate` |
 | `hotel_departments` | Áreas internas y departamentos | `is_active`, sin CHECK restrictivo heredado (soporta los 35 tipos POS + `ADMINISTRACION`, `HOUSEKEEPING`) |
 | `room_types` / `rooms` | Inventario habitacional | `rooms.status IN ('AVAILABLE', 'RESERVED', 'OCCUPIED', 'CLEANING', 'MAINTENANCE', 'OUT_OF_SERVICE')` |
 | `guests` | Directorio de huéspedes por hotel | `document_type IN ('V', 'E', 'J', 'G', 'PASSPORT')`, `document_id`, `phone` |
@@ -40,7 +40,7 @@ La función `computeBookingFinancials(booking, expenses, payments, invoices, bcv
 ## 3. Mapa de Endpoints (`/api/*.js` vía `vercel.json`)
 
 - **Públicos (sin JWT):**
-  - `POST /api/auth/login`, `/register`, `/google`: devuelven `{ token, user, hotel, bootstrap }`.
+  - `POST /api/auth/login`, `/register`, `/google` y `GET /api/auth/google-config`: devuelven `{ token, user, hotel, bootstrap }` o `{ googleClientId, configured }`.
   - `GET /api/ratings` (`s-maxage=30`): lista hoteles activos/trial con `avg_rating`, `rating_count`, `room_offers`, `min_price_usd`, `services`, `city_state`, `public_tagline`.
   - `GET /api/folio?token=<guest_token>` (`&onlyVersion=1` opcional): devuelve estado consolidado en vivo, consumos, abonos y bandera `hasRated`.
   - `POST /api/folio`: `{ token, rating, comment, reviewerName }` -> inserta reseña verificada solo si `portalMode === 'RATING_READY'` (actualiza ranking en `hotel_ratings`).

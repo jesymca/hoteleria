@@ -1,6 +1,6 @@
 # 04 — Estado Actual del Desarrollo y Roadmap
 
-**Versión de Esquema:** `2026_v4` · **Última actualización:** Diciembre 2026
+**Versión de Esquema:** `2026_v5` · **Última actualización:** Diciembre 2026
 
 ---
 
@@ -8,7 +8,8 @@
 
 ### A. Rendimiento e Infraestructura Vercel Free Tier
 - Arranque frío Turso reducido a una sola verificación de `schema_version` + DDL/seed en `db.batch`.
-- Login sin recarga con entrega de `bootstrap` completo y deduplicación de `GET` concurrentes.
+- Login sin recarga con entrega de `bootstrap` completo, deduplicación de `GET` concurrentes y selector Google OAuth 2.0 configurable desde SuperAdmin (`google_client_id`) o `GOOGLE_CLIENT_ID` con memoria local de cuentas rápidas.
+- Comercio demo completo `hotel@ejemplo` (`htl_ejemplo`, 10 habitaciones, 8 huéspedes, 16 consumos POS, factura `FAC-000001` liquidada y tokens QR activos y post check-out).
 - Caché BCV resiliente (memoria 10 min + timeout 2.5 s + respaldo DB + headers CDN) sin ráfagas al navegar.
 - Guardado seguro de query parameters (`getQuery(req)`) en todos los handlers Serverless y compresión local de imágenes antes de Cloudflare R2.
 - Emblema vectorial optimizado (`public/img/logo.svg`, 1.24 KB) eliminando el cuello de botella previo de 13 MB.

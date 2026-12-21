@@ -562,6 +562,133 @@ function completeAuthNavigation(data) {
     }
 }
 
+let cachedGoogleClientId = null;
+
+async function fetchGoogleClientId() {
+    if (cachedGoogleClientId !== null) return cachedGoogleClientId;
+    try {
+        const res = await API.get('/auth/google-config');
+        cachedGoogleClientId = (res && res.googleClientId) ? String(res.googleClientId).trim() : '';
+    } catch {
+        cachedGoogleClientId = '';
+    }
+    return cachedGoogleClientId;
+}
+
+function getSavedGoogleAccounts() {
+    try {
+        const raw = localStorage.getItem('saas_recent_google_accounts');
+        const list = raw ? JSON.parse(raw) : [];
+        return Array.isArray(list) ? list : [];
+    } catch {
+        return [];
+    }
+}
+
+function rememberGoogleAccount(user) {
+    if (!user || !user.email) return;
+    try {
+        const prev = getSavedGoogleAccounts().filter(a => a.email !== user.email);
+        prev.unshift({ email: user.email, name: user.name || user.email.split('@')[0] });
+        localStorage.setItem('saas_recent_google_accounts', JSON.stringify(prev.slice(0, 5)));
+    } catch {}
+}
+
+function showGoogleFallbackModal(hasClientId = false) {
+    const savedAccounts = getSavedGoogleAccounts();
+
+    UI.showModal({
+        title: 'Seleccionar Cuenta Google',
+        bodyHtml: `
+            <div class="text-center py-2">
+                <svg width="48" height="48" viewBox="0 0 24 24" class="mb-2" aria-hidden="true"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/></svg>
+                <h5 class="fw-bold mb-1">Elige una cuenta Google</h5>
+                <p class="text-muted small mb-3">Inicia sesión con 1 clic en una cuenta guardada o ingresa otro correo Google / Workspace.</p>
+
+                ${savedAccounts.length > 0 ? `
+                    <div class="text-start mb-3">
+                        <div class="small fw-bold text-uppercase text-muted mb-2">Cuentas utilizadas en este navegador</div>
+                        <div class="d-flex flex-column gap-2" id="savedGoogleAccountsList">
+                            ${savedAccounts.map(acc => `
+                                <button type="button" class="btn btn-outline-secondary text-start p-2 d-flex align-items-center justify-content-between btn-pick-saved-google" data-email="${escapeHtml(acc.email)}" data-name="${escapeHtml(acc.name)}">
+                                    <span class="d-flex align-items-center gap-2">
+                                        <span class="rounded-circle bg-primary text-white d-inline-flex align-items-center justify-content-center fw-bold" style="width:32px;height:32px;">${escapeHtml((acc.name || acc.email)[0].toUpperCase())}</span>
+                                        <span>
+                                            <strong class="d-block text-dark lh-sm">${escapeHtml(acc.name)}</strong>
+                                            <small class="text-muted">${escapeHtml(acc.email)}</small>
+                                        </span>
+                                    </span>
+                                    <i class="bi bi-arrow-right-circle text-primary"></i>
+                                </button>
+                            `).join('')}
+                        </div>
+                    </div>
+                ` : ''}
+
+                <form id="formGoogleDirect" class="text-start">
+                    <div class="mb-3">
+                        <label for="googleEmailInput" class="form-label fw-semibold">Usar otra cuenta Google (@gmail.com o Workspace)</label>
+                        <input type="email" class="form-control form-control-lg" id="googleEmailInput" placeholder="tucorreo@gmail.com" autocomplete="email" inputmode="email" required>
+                    </div>
+                </form>
+
+                ${!hasClientId ? `
+                    <div class="alert alert-light border small text-start mb-0">
+                        <i class="bi bi-info-circle-fill text-primary me-1"></i>
+                        <strong>Nota para el Administrador:</strong> El selector automático de perfiles Google de la computadora requiere registrar un <code>GOOGLE_CLIENT_ID</code> de Google Cloud Console en <strong>SuperAdmin &rarr; Tarifas</strong> o variables de Vercel.
+                    </div>
+                ` : ''}
+            </div>
+        `,
+        footerHtml: `
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+            <button type="submit" form="formGoogleDirect" class="btn btn-danger px-4 fw-bold" id="btnSubmitGoogleDirect">
+                <i class="bi bi-google me-1" aria-hidden="true"></i>Continuar con Google
+            </button>
+        `
+    });
+
+    const loginWithGoogleEmail = async (email, name = '') => {
+        try {
+            const btnSubDirect = document.getElementById('btnSubmitGoogleDirect');
+            if (btnSubDirect) {
+                btnSubDirect.disabled = true;
+                btnSubDirect.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Verificando...';
+            }
+            const data = await API.post('/auth/google', { email, name });
+            rememberGoogleAccount(data.user);
+            UI.showToast(`¡Bienvenido/a ${data.user.name}!`, 'success');
+            completeAuthNavigation(data);
+        } catch (err) {
+            UI.showToast(err.message, 'danger');
+            const btnSubDirect = document.getElementById('btnSubmitGoogleDirect');
+            if (btnSubDirect) {
+                btnSubDirect.disabled = false;
+                btnSubDirect.innerHTML = '<i class="bi bi-google me-1" aria-hidden="true"></i>Continuar con Google';
+            }
+        }
+    };
+
+    document.querySelectorAll('.btn-pick-saved-google').forEach(btn => {
+        btn.onclick = () => {
+            loginWithGoogleEmail(btn.getAttribute('data-email'), btn.getAttribute('data-name'));
+        };
+    });
+
+    const formGoogle = document.getElementById('formGoogleDirect');
+    if (formGoogle) {
+        formGoogle.onsubmit = (e) => {
+            e.preventDefault();
+            const email = document.getElementById('googleEmailInput').value.trim();
+            if (!email) {
+                UI.showToast('Por favor ingrese su correo de Google.', 'warning');
+                return;
+            }
+            loginWithGoogleEmail(email);
+        };
+    }
+}
+
 function showLoginModal() {
     UI.showModal({
         title: 'Iniciar Sesión en el Sistema',
@@ -569,7 +696,7 @@ function showLoginModal() {
             <form id="formLogin">
                 <div class="mb-3">
                     <label for="loginUsername" class="form-label fw-semibold">Correo Electrónico o Nombre de Usuario</label>
-                    <input type="text" class="form-control form-control-lg" id="loginUsername" placeholder="ejemplo@hotel.com o hotel_prueba" autocomplete="username" required>
+                    <input type="text" class="form-control form-control-lg" id="loginUsername" placeholder="hotel@ejemplo o usuario@hotel.com" autocomplete="username" required>
                 </div>
                 <div class="mb-3">
                     <label for="loginPassword" class="form-label fw-semibold">Contraseña</label>
@@ -577,6 +704,7 @@ function showLoginModal() {
                 </div>
 
                 <hr>
+                <div id="googleNativeBtnSlot" class="d-flex justify-content-center mb-2"></div>
                 <button type="button" class="btn btn-outline-dark w-100 py-2 d-flex align-items-center justify-content-center gap-2" id="btnGoogleAuthSim">
                     <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/></svg>
                     Continuar con Google Workspace
@@ -618,54 +746,56 @@ function showLoginModal() {
     if (formLogin) formLogin.onsubmit = executeLogin;
 
     const btnGoogleAuth = document.getElementById('btnGoogleAuthSim');
+    let gisConfigured = false;
+
+    fetchGoogleClientId().then((clientId) => {
+        const slot = document.getElementById('googleNativeBtnSlot');
+        if (clientId && window.google?.accounts?.id && slot) {
+            try {
+                gisConfigured = true;
+                window.google.accounts.id.initialize({
+                    client_id: clientId,
+                    auto_select: false,
+                    use_fedcm_for_prompt: true,
+                    callback: async (googleRes) => {
+                        try {
+                            UI.showToast('Verificando cuenta Google...', 'info');
+                            const data = await API.post('/auth/google', { credential: googleRes.credential });
+                            rememberGoogleAccount(data.user);
+                            UI.showToast(`¡Bienvenido/a ${data.user.name}!`, 'success');
+                            completeAuthNavigation(data);
+                        } catch (err) {
+                            UI.showToast(err.message, 'danger');
+                        }
+                    }
+                });
+                window.google.accounts.id.renderButton(slot, {
+                    theme: 'outline',
+                    size: 'large',
+                    text: 'continue_with',
+                    shape: 'rectangular',
+                    width: 320
+                });
+                if (btnGoogleAuth) {
+                    btnGoogleAuth.innerHTML = '<i class="bi bi-person-lines-fill"></i>Elegir otra cuenta Google';
+                }
+            } catch (err) {
+                console.warn('Google Identity Services init failed:', err);
+                gisConfigured = false;
+            }
+        }
+    });
+
     if (btnGoogleAuth) {
         btnGoogleAuth.onclick = () => {
-            UI.showModal({
-                title: 'Inicio de Sesión con Google Workspace',
-                bodyHtml: `
-                    <div class="text-center py-3">
-                        <svg width="56" height="56" viewBox="0 0 24 24" class="mb-3" aria-hidden="true"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/></svg>
-                        <h5 class="fw-bold mb-1">Acceso con Cuenta Google</h5>
-                        <p class="text-muted small mb-3">Ingrese su correo de Google / Workspace para verificar su cuenta o registrar su hotel automáticamente.</p>
-                        <form id="formGoogleDirect">
-                            <div class="mb-3 text-start">
-                                <label for="googleEmailInput" class="form-label fw-semibold">Correo de Google (@gmail.com o Dominio Workspace)</label>
-                                <input type="email" class="form-control form-control-lg" id="googleEmailInput" placeholder="ejemplo@gmail.com" required>
-                            </div>
-                        </form>
-                    </div>
-                `,
-                footerHtml: `
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
-                    <button type="submit" form="formGoogleDirect" class="btn btn-danger px-4 fw-bold" id="btnSubmitGoogleDirect">
-                        <i class="bi bi-google me-1" aria-hidden="true"></i>Continuar con Google
-                    </button>
-                `
-            });
-
-            const formGoogle = document.getElementById('formGoogleDirect');
-            const btnSubDirect = document.getElementById('btnSubmitGoogleDirect');
-            if (formGoogle && btnSubDirect) {
-                formGoogle.onsubmit = async (e) => {
-                    e.preventDefault();
-                    const email = document.getElementById('googleEmailInput').value.trim();
-                    if (!email) {
-                        UI.showToast('Por favor ingrese su correo de Google.', 'warning');
-                        return;
+            if (gisConfigured && window.google?.accounts?.id) {
+                window.google.accounts.id.prompt((notification) => {
+                    if (notification.isNotDisplayed() || notification.isSkippedMoment()) {
+                        showGoogleFallbackModal(true);
                     }
-
-                    try {
-                        btnSubDirect.disabled = true;
-                        btnSubDirect.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Verificando...';
-                        const data = await API.post('/auth/google', { email });
-                        UI.showToast(`¡Bienvenido/a ${data.user.name}!`, 'success');
-                        completeAuthNavigation(data);
-                    } catch (err) {
-                        UI.showToast(err.message, 'danger');
-                        btnSubDirect.disabled = false;
-                        btnSubDirect.innerHTML = '<i class="bi bi-google me-1" aria-hidden="true"></i>Continuar con Google';
-                    }
-                };
+                });
+            } else {
+                showGoogleFallbackModal(Boolean(cachedGoogleClientId));
             }
         };
     }

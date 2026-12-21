@@ -34,6 +34,12 @@ export const ViewsAdmin = {
                                     <input type="number" class="form-control form-control-lg" id="saasTrialDays" value="${settings.trial_days || '30'}" required>
                                     <small class="text-muted">Días otorgados automáticamente a nuevas posadas al crear su cuenta.</small>
                                 </div>
+                                <hr class="my-4">
+                                <div class="mb-3">
+                                    <label class="form-label fw-semibold"><i class="bi bi-google me-1 text-danger"></i>Google OAuth 2.0 Client ID (Selector Nativo de Cuentas)</label>
+                                    <input type="text" class="form-control" id="saasGoogleClientId" value="${settings.google_client_id || ''}" placeholder="Ej: 1234567890-abcdefg.apps.googleusercontent.com">
+                                    <small class="text-muted d-block mt-1">Pega tu Client ID Web de Google Cloud Console (con tu dominio en Orígenes Autorizados de JS) para mostrar el selector automático de cuentas Google disponibles en la computadora.</small>
+                                </div>
                                 <button type="submit" class="btn btn-primary btn-lg mt-3"><i class="bi bi-check-lg me-1"></i>Actualizar Parámetros SaaS</button>
                             </form>
                         </div>
@@ -45,9 +51,10 @@ export const ViewsAdmin = {
                 e.preventDefault();
                 const monthlyFeeUsd = document.getElementById('saasFee').value;
                 const trialDays = document.getElementById('saasTrialDays').value;
+                const googleClientId = document.getElementById('saasGoogleClientId').value.trim();
 
                 try {
-                    await API.put('/admin/settings', { monthlyFeeUsd, trialDays });
+                    await API.put('/admin/settings', { monthlyFeeUsd, trialDays, googleClientId });
                     UI.showToast('Configuración SaaS actualizada exitosamente.', 'success');
                 } catch (err) {
                     UI.showToast(err.message, 'danger');

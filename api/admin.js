@@ -66,18 +66,28 @@ export default async function handler(req, res) {
         if (req.method === 'PUT') {
             if (auth.role !== 'SUPERADMIN') return res.status(403).json({ error: 'Solo el SuperAdmin puede modificar la configuración.' });
 
-            const { monthlyFeeUsd, trialDays } = req.body || {};
+            const { monthlyFeeUsd, trialDays, googleClientId } = req.body || {};
+            const settingUpdates = [];
             if (monthlyFeeUsd !== undefined) {
-                await db.execute({
+                settingUpdates.push({
                     sql: "INSERT INTO saas_settings (key, value) VALUES ('monthly_fee_usd', ?) ON CONFLICT(key) DO UPDATE SET value = ?",
                     args: [String(monthlyFeeUsd), String(monthlyFeeUsd)]
                 });
             }
             if (trialDays !== undefined) {
-                await db.execute({
+                settingUpdates.push({
                     sql: "INSERT INTO saas_settings (key, value) VALUES ('trial_days', ?) ON CONFLICT(key) DO UPDATE SET value = ?",
                     args: [String(trialDays), String(trialDays)]
                 });
+            }
+            if (googleClientId !== undefined) {
+                settingUpdates.push({
+                    sql: "INSERT INTO saas_settings (key, value) VALUES ('google_client_id', ?) ON CONFLICT(key) DO UPDATE SET value = ?",
+                    args: [String(googleClientId).trim(), String(googleClientId).trim()]
+                });
+            }
+            if (settingUpdates.length > 0) {
+                await db.batch(settingUpdates, 'write');
             }
             return res.status(200).json({ message: 'Configuración SaaS actualizada.' });
         }

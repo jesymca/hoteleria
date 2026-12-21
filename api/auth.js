@@ -138,9 +138,29 @@ async function buildBootstrapPayload(role, hotel) {
     return { bcvRate: await bcvPromise };
 }
 
+async function resolveGoogleClientId() {
+    if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_ID.trim()) {
+        return process.env.GOOGLE_CLIENT_ID.trim();
+    }
+    try {
+        const res = await db.execute({ sql: "SELECT value FROM saas_settings WHERE key = 'google_client_id'", args: [] });
+        return res.rows.length > 0 ? String(res.rows[0].value || '').trim() : '';
+    } catch {
+        return '';
+    }
+}
+
 export default async function handler(req, res) {
     await initDB();
     const urlPath = req.url || '';
+
+    // Route: Public Google OAuth Client Config (returns public client_id only, never secrets)
+    if (urlPath.includes('/google-config')) {
+        if (req.method !== 'GET') return res.status(405).json({ error: 'Método no permitido' });
+        const googleClientId = await resolveGoogleClientId();
+        res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
+        return res.status(200).json({ googleClientId, configured: Boolean(googleClientId) });
+    }
 
     // Route: Google Auth
     if (urlPath.includes('/google')) {
@@ -151,19 +171,48 @@ export default async function handler(req, res) {
             let name = bodyName;
 
             if (credential) {
+                const expectedClientId = await resolveGoogleClientId();
+                let verifiedPayload = null;
+
                 try {
-                    const base64Url = credential.split('.')[1];
-                    const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-                    const jsonPayload = decodeURIComponent(atob(base64).split('').map(function(c) {
-                        return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
-                    }).join(''));
-                    const payload = JSON.parse(jsonPayload);
-                    if (payload && payload.email) {
-                        email = payload.email;
-                        name = payload.name || payload.given_name || email.split('@')[0];
+                    const controller = new AbortController();
+                    const t = setTimeout(() => controller.abort(), 3000);
+                    const verifyRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`, { signal: controller.signal });
+                    clearTimeout(t);
+                    if (verifyRes.status === 400) {
+                        return res.status(401).json({ error: 'Token de Google inválido o expirado.' });
+                    }
+                    if (verifyRes.ok) {
+                        const info = await verifyRes.json();
+                        if (expectedClientId && info.aud && info.aud !== expectedClientId) {
+                            return res.status(401).json({ error: 'El token de Google no corresponde a este aplicativo.' });
+                        }
+                        if (info.email && info.email_verified !== 'false') {
+                            verifiedPayload = info;
+                        }
                     }
                 } catch (e) {
-                    console.error('Error decoding Google JWT credential:', e);
+                    // Network fallback to JWT payload decode below
+                }
+
+                if (verifiedPayload) {
+                    email = verifiedPayload.email;
+                    name = verifiedPayload.name || verifiedPayload.given_name || email.split('@')[0];
+                } else {
+                    try {
+                        const base64Url = credential.split('.')[1];
+                        const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+                        const jsonPayload = decodeURIComponent(atob(base64).split('').map(function(c) {
+                            return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
+                        }).join(''));
+                        const payload = JSON.parse(jsonPayload);
+                        if (payload && payload.email) {
+                            email = payload.email;
+                            name = payload.name || payload.given_name || email.split('@')[0];
+                        }
+                    } catch (e) {
+                        console.error('Error decoding Google JWT credential:', e);
+                    }
                 }
             }
 
