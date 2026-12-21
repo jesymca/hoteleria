@@ -1,90 +1,91 @@
-# 🏨 Sistema SaaS de Control y Gestión de Hotelería y Posadas en Venezuela
+# Hotelería Venezuela SaaS — Plataforma de Control Hotelero en Tiempo Real y Directorio Turístico
 
-![Logo Hotel](img/logo.png)
-
-Plataforma Web SaaS de Grado Premium desarrollada para la gestión operativa, comercial y administrativa de hoteles, posadas y alojamientos en Venezuela. Diseñada bajo una arquitectura segura, desacoplada y escalable con **Vercel Serverless Functions** (`/api`) y un **Frontend SPA reactivo** (`public/`).
-
-## 🌟 Características Principales
-
-### 👑 Módulo SuperAdministrador
-- **Tarifas y Ajustes SaaS**: Configuración dinámica de la cuota mensual ($20.00 USD por defecto) y días de prueba (30 días).
-- **Sincronización de Tasa Oficial BCV**: Integración en tiempo real con DolarAPI (`https://ve.dolarapi.com/v1/dolares`) para conversión automática VES/USD.
-- **Validación de Pagos de Membresía**: Panel interactivo con visor de comprobantes (alojados en Cloudflare R2) para aprobar o rechazar reportes de pago (Pago Móvil, Transferencias VES, Zinli, Wally, Binance, Efectivo, etc.).
-- **Catálogo de 31 Bancos Venezolanos**: Semilla integrada con la lista oficial de instituciones financieras activas en Venezuela.
-- **Monitor de Conectividad en Tiempo Real**: Medición de latencia en milisegundos para Turso DB, Cloudflare R2 y DolarAPI BCV.
-- **Gestión Global de Establecimientos**: Directorio de hoteles, estado de suscripción (TRIAL, ACTIVE, OVERDUE, SUSPENDED) y suspensión/reactivación rápida.
-
-### 🏢 Módulo Comercio (Hotel / Posada)
-- **Rack Visual e Interactivo de Habitaciones**:
-  - 🟢 **Disponible**
-  - 🔴 **Ocupada** (muestra nombre del huésped y fecha de salida)
-  - 🟡 **En Limpieza / Aseo** (botón de 1-clic para cambio de estado por Personal de Limpieza / Mucamas)
-  - 🟠 **En Mantenimiento**
-- **Personalización Completa de Habitaciones**: Creación libre de tipos y nombres especiales (ej. "Suite VIP", "Cabaña Marina", "Habitación Matrimonial").
-- **Modulo de Limpieza / Housekeeping (Mucamas)**: Panel simplificado para que el personal de servicio técnico y mucamas puedan marcar habitaciones como **Limpias y Disponibles** al instante.
-- **Gestión de Reservas & Huéspedes**: Asistente de Check-in y Check-out con algoritmo de prevención de sobreventa (*overbooking*).
-- **Consumos y Servicios Adicionales**: Registro instantáneo de consumos a la habitación (Restaurante, Bar, Lavandería, Excursiones) con asignación de personal por departamento (ej. Restaurante).
-- **Facturación y Comprobantes PDF**: Emisión con `jsPDF` + `autoTable` incluyendo logo corporativo (desde Cloudflare R2), RIF, teléfonos, desglose en USD y su equivalente en Bolívares (VES) a la Tasa Oficial BCV vigente.
-- **Personalización de Marca y Tema**: Configuración de logo, datos de contacto, RIF, paleta de colores y selector de Modo Claro / Modo Oscuro.
-
-### 🌐 Landing Page Pública y Valoraciones
-- **Carrusel de Hoteles Afiliados**: Exposición de los establecimientos que utilizan el sistema.
-- **Calificación por Estrellas (1 al 5)**: Componente interactivo para que los visitantes valoren los hoteles afiliados.
-- **Acceso Directo y Google OAuth**: Opción de inicio de sesión tradicional y botón de integración con Google Login.
+> **Para Agentes de IA y Desarrolladores:** Antes de explorar archivos extensos del repositorio, lee [doc/00_AI_PLAYBOOK.md](doc/00_AI_PLAYBOOK.md). Contiene el mapa exacto de módulos, líneas clave, contratos API e invariantes diseñado para ahorrar contexto y tokens en cada intervención.
 
 ---
 
-## 🛠️ Tecnologías e Infraestructura
+## Propósito y Visión
 
-- **Frontend**: HTML5, CSS3 (Vanilla CSS + Bootstrap 5.3 + Bootstrap Icons + Fuente Inter), JavaScript ES6+ SPA con Hash Routing (`window.location.hash`).
-- **Backend**: Vercel Serverless Functions (`/api/`) en Node.js ES Modules.
-- **Base de Datos**: Turso DB / libSQL (`@libsql/client`) con aislamiento multi-tenant estricto por `hotel_id`.
-- **Almacenamiento Multimedia**: Cloudflare R2 Storage mediante URLs prefirmadas (`@aws-sdk/client-s3`) y compresión client-side en `<canvas>` (máx. 800px WebP/JPEG 0.85).
-- **Reportes PDF**: `jsPDF` y `jsPDF-AutoTable`.
-- **Autenticación**: JSON Web Tokens (JWT) firmados e hiperseguros con contraseñas encriptadas mediante `bcryptjs`.
+Este proyecto nace con el objetivo de **tecnificar el sector turístico de Venezuela** (hoteles, posadas, campamentos y alojamientos independientes) mediante herramientas digitales de **bajo costo y alta eficiencia**, impulsando una economía sana donde la **ciencia y la tecnología** formen parte cotidiana de la operación hotelera.
+
+Toda la plataforma opera desde **computadoras, laptops, tablets y teléfonos móviles**, conectando en tiempo real a:
+- **Áreas de Consumo (Restaurante, Bar, Piscina, Spa, Tours, Lanchas y 35 departamentos POS):** cualquier comida, bebida o servicio cargado a una habitación actualiza la deuda al instante.
+- **Recepción y Administración:** el Rack visual, Consumos, Cobros POS y la Facturación final escuchan los cambios en vivo para emitir comprobantes PDF exactos a la Tasa Oficial BCV.
+- **Huésped (Experiencia Digital Cero Fricción):** al registrarse, recibe por **WhatsApp (1 clic)** o **Código QR impreso/escaneable** un enlace minimalista a su **Factura Digital en Vivo**. Al finalizar su estancia y liquidar el pago completo, el mismo enlace evoluciona automáticamente a una sección de **Calificar Servicio**, cuyo puntaje alimenta el **Ranking Público** y el buscador **"Busca un Hotel"**.
 
 ---
 
-## 🚀 Despliegue en Vercel
+## Lenguajes y Tecnologías que Potencian el Aplicativo
 
-1. Clonar el repositorio:
+La aplicación prescinde de *bundlers* pesados para lograr despliegues ultrarrápidos, mantenibilidad directa y consumo mínimo de recursos en la nube:
+
+| Capa | Lenguajes y Estándares | Librerías y Servicios | Rol en la Plataforma |
+| :--- | :--- | :--- | :--- |
+| **Frontend SPA & Portal Huésped** | **JavaScript ES6+ (ES Modules nativos)**, **HTML5 Semántico**, **CSS3** | Bootstrap 5.3, Bootstrap Icons, `jsPDF` + `autoTable` (carga diferida), **QR ISO-18004 puro en JS** | Interfaz reactiva por *hash routing* (`#ruta`) y portal público sin login (`?estadia=TOKEN`). Design tokens editoriales (**Caribe Editorial Hospitality**). |
+| **Backend Serverless** | **JavaScript (Node.js ES Modules)** | Vercel Serverless Functions (`api/*.js`), `bcryptjs`, `jsonwebtoken` | 8 endpoints HTTP sin estado con autenticación JWT, aislamiento multi-tenant estricto y generación segura de folios. |
+| **Base de Datos Relacional** | **SQL (SQLite / libSQL)** | Turso DB (`@libsql/client`) | Persistencia transaccional por lotes (`db.batch`), 18 tablas normalizadas y 18 índices de consulta multi-hotel. |
+| **Sincronización en Tiempo Real** | **Web APIs (`BroadcastChannel`, `fetch`, `Visibility API`)** | Motor adaptativo `LiveSync` + `/api/ops/sync` + `/api/folio` | Propagación instantánea entre pestañas (< 50 ms) y polling incremental ligero por huella entre tablets, PC y móviles. |
+| **Almacenamiento Multimedia** | **Protocolo S3** | Cloudflare R2 (`@aws-sdk/client-s3`) | Compresión de logotipos y comprobantes en `<canvas>` del navegador (máx. 800 px WebP/JPEG) antes de subir mediante URLs prefirmadas. |
+| **SEO, PWA y Automatización** | **Node.js CLI (`scripts/build-seo.mjs`)**, **JSON-LD**, **XML** | Schema.org (`Organization`, `WebSite`, `SoftwareApplication`), Open Graph / X Cards, `site.webmanifest` | Generación idempotente de `canonical`, `sitemap.xml`, `robots.txt` y verificación de assets y sintaxis JS durante `npm run build`. |
+
+---
+
+## Arquitectura y Escalabilidad Existente
+
+Diseñada específicamente para rendir con agilidad incluso sobre la **capa gratuita de Vercel** y bases remotas en la nube:
+
+1. **Multi-Tenancy Estricto Indexado (`hotel_id`):** Cada hotel opera aislado dentro de la misma instancia con consultas filtradas e indexadas (`18` índices B-Tree), permitiendo escalar a cientos de posadas y hoteles sin infraestructura dedicada por cliente.
+2. **Arranque en Frío Optimizado (`schema_version`):** La inicialización de base de datos verifica la versión de esquema en un solo viaje HTTP en lugar de ejecutar DDL secuencial en cada invocación Serverless.
+3. **Bootstrap en Login (`0` cascadas HTTP):** Al iniciar sesión, `/api/auth` entrega el JWT junto con habitaciones, tipos, reservas/consumos iniciales y tasa BCV en una sola respuesta; la navegación evita recargas de página.
+4. **Edge CDN Caching + Deduplicación de Peticiones:** Los catálogos públicos (`/api/ratings`, `/api/billing/bcv`, `/api/admin/banks`) exponen cabeceras `Cache-Control` (`s-maxage` / `stale-while-revalidate`) para ser servidos desde el Edge de Vercel, mientras el cliente deduplica peticiones `GET` simultáneas en vuelo.
+5. **Tiempo Real Sin WebSockets Persistentes:** Al no mantener conexiones TCP abiertas (incompatibles con funciones Serverless gratuitas de 10 s), `LiveSync` usa huellas criptográficas/numéricas ligeras, se pausa cuando la pestaña está oculta y se dispara al instante vía `BroadcastChannel` al registrar consumos en Restaurante/Bar/POS.
+6. **Contabilidad Unificada (`folio-math.js`):** Tanto la tabla administrativa de Check-out, como el Rack, el POS y la Factura Digital del huésped comparten exactamente el mismo módulo matemático (`hospedaje + consumos - abonos = saldo`), evitando discrepancias entre lo consumido y lo facturado.
+
+---
+
+## Documentación Técnica (Optimizada para IA y Equipos)
+
+Consulta el directorio [`doc/`](doc/00_AI_PLAYBOOK.md) antes de realizar cambios:
+- [`doc/00_AI_PLAYBOOK.md`](doc/00_AI_PLAYBOOK.md) — **Punto de entrada obligatorio**, reglas de ahorro de tokens, anclas de código e invariantes.
+- [`doc/01_VISION_Y_ARQUITECTURA.md`](doc/01_VISION_Y_ARQUITECTURA.md) — Principios de diseño, restricciones Serverless, flujo en tiempo real y economía del proyecto.
+- [`doc/02_BASE_DE_DATOS_Y_API.md`](doc/02_BASE_DE_DATOS_Y_API.md) — Esquema Turso (`2026_v4`), contratos completos de los 8 endpoints API y lógica financiera.
+- [`doc/03_FRONTEND_MODULOS_Y_DISEÑO.md`](doc/03_FRONTEND_MODULOS_Y_DISEÑO.md) — Módulos ES, rutas, permisos RBAC, QR/WhatsApp, Guest Portal y guía `/anti-ai-design`.
+- [`doc/04_ESTADO_ACTUAL_Y_ROADMAP.md`](doc/04_ESTADO_ACTUAL_Y_ROADMAP.md) — Estado real verificado del desarrollo, cobertura de pruebas y próximos pasos.
+
+---
+
+## Despliegue en Producción (Vercel)
+
+### Requisitos Previos
+- Cuenta en **Vercel** (Plan Hobby/Gratuito o superior).
+- Base de datos **Turso (libSQL)** y bucket **Cloudflare R2** (opcional si no se suben archivos externos).
+- Node.js 18+ en entorno local o CI/CD.
+
+### Pasos de Instalación y Despliegue
+1. Clonar e instalar dependencias:
    ```bash
    git clone https://github.com/herrejose/hoteleria.git
    cd hoteleria
-   ```
-2. Instalar dependencias:
-   ```bash
    npm install
    ```
-3. Configurar variables de entorno en Vercel o archivo `.env`:
-   ```env
-   TURSO_DATABASE_URL=libsql://hoteleria-herrejose.aws-ap-northeast-1.turso.io
-   TURSO_AUTH_TOKEN=eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9...
-   R2_ACCOUNT_ID=da7c23add0ce839e4989c068fbfa4394
-   R2_ACCESS_KEY_ID=tu_access_key
-   R2_SECRET_ACCESS_KEY=tu_secret_key
-   R2_BUCKET_NAME=hoteleria
-   R2_PUBLIC_URL=https://pub-49558c729b6b41ec952687ab33845c74.r2.dev
-   JWT_SECRET=super_secreto_para_firmar_tokens_jwt_saas_hoteles_2026
+2. Configurar las **Environment Variables** directamente en el panel privado de **Vercel** (`Settings -> Environment Variables`) o en un `.env` local no versionado (`.gitignore` lo excluye), tomando como referencia únicamente los nombres de clave declarados en [`.env.example`](.env.example):
+   - `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`
+   - `JWT_SECRET`
+   - `SITE_URL` *(opcional; si se omite, `build-seo.mjs` toma `VERCEL_PROJECT_PRODUCTION_URL`)*
+   - Variables de almacenamiento S3/R2 (`R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`, `R2_PUBLIC_URL`)
+3. Validar SEO, manifiesto PWA, assets y sintaxis completa con:
+   ```bash
+   npm run build
    ```
-4. Desplegar con la CLI de Vercel:
+4. Desplegar a producción:
    ```bash
    vercel --prod
    ```
 
----
-
-## 🔑 Credenciales Predeterminadas (Semilla DB)
-
-- **SuperAdministrador**:
-  - **Email**: `herrejose@gmail.com`
-  - **Contraseña**: `MyJ01012023`
-- **Hotel de Prueba**:
-  - **Usuario / Email**: `hotel_prueba@example.com` (o usuario `hotel_prueba`)
-  - **Contraseña**: `MyJ01012023`
+> **Seguridad:** Nunca subas ni documentes tokens, llaves privadas ni contraseñas en archivos Markdown o código cliente. Toda credencial reside exclusivamente en el entorno seguro del servidor.
 
 ---
 
-## 📜 Licencia
+## Licencia
 
-Desarrollado con estándares de software SaaS de grado comercial. Licencia MIT.
+Distribuido bajo licencia MIT. Ver [`LICENSE`](LICENSE).
