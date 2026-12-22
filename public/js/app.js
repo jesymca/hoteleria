@@ -562,17 +562,34 @@ function completeAuthNavigation(data) {
     }
 }
 
-let cachedGoogleClientId = null;
+let cachedGoogleClientId = '';
 
 async function fetchGoogleClientId() {
-    if (cachedGoogleClientId !== null) return cachedGoogleClientId;
+    if (cachedGoogleClientId) return cachedGoogleClientId;
     try {
         const res = await API.get('/auth/google-config');
-        cachedGoogleClientId = (res && res.googleClientId) ? String(res.googleClientId).trim() : '';
+        const cid = (res && res.googleClientId) ? String(res.googleClientId).trim() : '';
+        if (cid) cachedGoogleClientId = cid;
+        return cid;
     } catch {
-        cachedGoogleClientId = '';
+        return '';
     }
-    return cachedGoogleClientId;
+}
+
+function waitForGoogleGsi(timeoutMs = 3500) {
+    if (window.google?.accounts?.id) return Promise.resolve(true);
+    return new Promise((resolve) => {
+        const started = Date.now();
+        const timer = setInterval(() => {
+            if (window.google?.accounts?.id) {
+                clearInterval(timer);
+                resolve(true);
+            } else if (Date.now() - started >= timeoutMs) {
+                clearInterval(timer);
+                resolve(false);
+            }
+        }, 100);
+    });
 }
 
 function getSavedGoogleAccounts() {
@@ -594,7 +611,7 @@ function rememberGoogleAccount(user) {
     } catch {}
 }
 
-function showGoogleFallbackModal(hasClientId = false) {
+function showGoogleFallbackModal() {
     const savedAccounts = getSavedGoogleAccounts();
 
     UI.showModal({
@@ -631,13 +648,6 @@ function showGoogleFallbackModal(hasClientId = false) {
                         <input type="email" class="form-control form-control-lg" id="googleEmailInput" placeholder="tucorreo@gmail.com" autocomplete="email" inputmode="email" required>
                     </div>
                 </form>
-
-                ${!hasClientId ? `
-                    <div class="alert alert-light border small text-start mb-0">
-                        <i class="bi bi-info-circle-fill text-primary me-1"></i>
-                        <strong>Nota para el Administrador:</strong> El selector automático de perfiles Google de la computadora requiere registrar un <code>GOOGLE_CLIENT_ID</code> de Google Cloud Console en <strong>SuperAdmin &rarr; Tarifas</strong> o variables de Vercel.
-                    </div>
-                ` : ''}
             </div>
         `,
         footerHtml: `
@@ -748,54 +758,65 @@ function showLoginModal() {
     const btnGoogleAuth = document.getElementById('btnGoogleAuthSim');
     let gisConfigured = false;
 
-    fetchGoogleClientId().then((clientId) => {
+    const mountNativeGoogleButton = (clientId, gsiReady) => {
         const slot = document.getElementById('googleNativeBtnSlot');
-        if (clientId && window.google?.accounts?.id && slot) {
-            try {
-                gisConfigured = true;
-                window.google.accounts.id.initialize({
-                    client_id: clientId,
-                    auto_select: false,
-                    use_fedcm_for_prompt: true,
-                    callback: async (googleRes) => {
-                        try {
-                            UI.showToast('Verificando cuenta Google...', 'info');
-                            const data = await API.post('/auth/google', { credential: googleRes.credential });
-                            rememberGoogleAccount(data.user);
-                            UI.showToast(`¡Bienvenido/a ${data.user.name}!`, 'success');
-                            completeAuthNavigation(data);
-                        } catch (err) {
-                            UI.showToast(err.message, 'danger');
-                        }
+        if (!clientId || !gsiReady || !window.google?.accounts?.id || !slot) return false;
+        try {
+            window.google.accounts.id.initialize({
+                client_id: clientId,
+                auto_select: false,
+                context: 'signin',
+                ux_mode: 'popup',
+                itp_support: true,
+                callback: async (googleRes) => {
+                    try {
+                        UI.showToast('Verificando cuenta Google...', 'info');
+                        const data = await API.post('/auth/google', { credential: googleRes.credential });
+                        rememberGoogleAccount(data.user);
+                        UI.showToast(`¡Bienvenido/a ${data.user.name}!`, 'success');
+                        completeAuthNavigation(data);
+                    } catch (err) {
+                        UI.showToast(err.message, 'danger');
                     }
-                });
-                window.google.accounts.id.renderButton(slot, {
-                    theme: 'outline',
-                    size: 'large',
-                    text: 'continue_with',
-                    shape: 'rectangular',
-                    width: 320
-                });
-                if (btnGoogleAuth) {
-                    btnGoogleAuth.innerHTML = '<i class="bi bi-person-lines-fill"></i>Elegir otra cuenta Google';
                 }
-            } catch (err) {
-                console.warn('Google Identity Services init failed:', err);
-                gisConfigured = false;
+            });
+            window.google.accounts.id.renderButton(slot, {
+                theme: 'outline',
+                size: 'large',
+                text: 'continue_with',
+                shape: 'rectangular',
+                width: 340
+            });
+            if (btnGoogleAuth) {
+                btnGoogleAuth.classList.add('d-none');
             }
+            gisConfigured = true;
+            return true;
+        } catch (err) {
+            console.warn('Google Identity Services init failed:', err);
+            gisConfigured = false;
+            return false;
         }
+    };
+
+    Promise.all([fetchGoogleClientId(), waitForGoogleGsi(3500)]).then(([clientId, gsiReady]) => {
+        mountNativeGoogleButton(clientId, gsiReady);
     });
 
     if (btnGoogleAuth) {
-        btnGoogleAuth.onclick = () => {
+        btnGoogleAuth.onclick = async () => {
+            if (!gisConfigured) {
+                const [cid, ready] = await Promise.all([fetchGoogleClientId(), waitForGoogleGsi(1200)]);
+                if (mountNativeGoogleButton(cid, ready)) return;
+            }
             if (gisConfigured && window.google?.accounts?.id) {
                 window.google.accounts.id.prompt((notification) => {
                     if (notification.isNotDisplayed() || notification.isSkippedMoment()) {
-                        showGoogleFallbackModal(true);
+                        showGoogleFallbackModal();
                     }
                 });
             } else {
-                showGoogleFallbackModal(Boolean(cachedGoogleClientId));
+                showGoogleFallbackModal();
             }
         };
     }
