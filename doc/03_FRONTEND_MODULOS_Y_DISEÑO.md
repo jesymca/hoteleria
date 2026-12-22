@@ -39,6 +39,6 @@
 ## 4. Pipeline SEO, PWA y Assets (`scripts/build-seo.mjs`)
 
 `npm run build` ejecuta `node scripts/build-seo.mjs`:
-1. Resuelve la URL base (`SITE_URL || PUBLIC_SITE_URL || VERCEL_PROJECT_PRODUCTION_URL || VERCEL_URL || 'https://hoteleria-herrejose.vercel.app'`).
+1. Resuelve la URL base (`SITE_URL || PUBLIC_SITE_URL || VERCEL_PROJECT_PRODUCTION_URL || VERCEL_URL || 'https://hotelyposada.vercel.app'`).
 2. Actualiza idempotente `canonical`, `og:url`, `og:image`, `twitter:image`, bloque JSON-LD (`Organization`, `WebSite`, `SoftwareApplication`), `public/robots.txt` y `public/sitemap.xml`.
 3. Valida existencia y pesos (`og-image.png < 1 MB`), estructura de `site.webmanifest`, único `<h1>` por documento HTML, jerarquía `h1 -> h2 -> h3`, atributos `alt` en imágenes y sintaxis ES (`node --check`) en todos los `.js` de `api/` y `public/js/`.

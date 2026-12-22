@@ -284,81 +284,66 @@ async function runSchemaAndSeed() {
         }
     }
 
-    // 4. Repair legacy restrictive CHECK constraints if present in live DB
+    // 4. Repair legacy restrictive CHECK constraints if present in live DB (use db.migrate so PRAGMA foreign_keys=off runs outside transaction)
     if (tableSqlMap.rooms && !tableSqlMap.rooms.includes("'RESERVED'")) {
-        try {
-            await db.batch([
-                'PRAGMA foreign_keys = OFF',
-                `CREATE TABLE rooms_migrated (
-                    id TEXT PRIMARY KEY,
-                    hotel_id TEXT NOT NULL REFERENCES hotels(id),
-                    room_type_id TEXT NOT NULL REFERENCES room_types(id),
-                    room_number TEXT NOT NULL,
-                    status TEXT CHECK(status IN ('AVAILABLE', 'RESERVED', 'OCCUPIED', 'CLEANING', 'MAINTENANCE', 'OUT_OF_SERVICE')) DEFAULT 'AVAILABLE',
-                    notes TEXT,
-                    cleaned_by TEXT,
-                    cleaned_at DATETIME,
-                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-                )`,
-                'INSERT INTO rooms_migrated SELECT id, hotel_id, room_type_id, room_number, status, notes, cleaned_by, cleaned_at, created_at FROM rooms',
-                'DROP TABLE rooms',
-                'ALTER TABLE rooms_migrated RENAME TO rooms',
-                'PRAGMA foreign_keys = ON'
-            ], 'write');
-        } catch (err) {
-            console.warn('rooms CHECK migration skipped:', err.message);
-        }
+        await db.migrate([
+            'DROP TABLE IF EXISTS rooms_migrated',
+            `CREATE TABLE rooms_migrated (
+                id TEXT PRIMARY KEY,
+                hotel_id TEXT NOT NULL REFERENCES hotels(id),
+                room_type_id TEXT NOT NULL REFERENCES room_types(id),
+                room_number TEXT NOT NULL,
+                status TEXT CHECK(status IN ('AVAILABLE', 'RESERVED', 'OCCUPIED', 'CLEANING', 'MAINTENANCE', 'OUT_OF_SERVICE')) DEFAULT 'AVAILABLE',
+                notes TEXT,
+                cleaned_by TEXT,
+                cleaned_at DATETIME,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            )`,
+            'INSERT INTO rooms_migrated SELECT id, hotel_id, room_type_id, room_number, status, notes, cleaned_by, cleaned_at, created_at FROM rooms',
+            'DROP TABLE rooms',
+            'ALTER TABLE rooms_migrated RENAME TO rooms'
+        ]);
     }
 
     if (tableSqlMap.invoices && !tableSqlMap.invoices.includes("'VOIDED'")) {
-        try {
-            await db.batch([
-                'PRAGMA foreign_keys = OFF',
-                `CREATE TABLE invoices_migrated (
-                    id TEXT PRIMARY KEY,
-                    hotel_id TEXT NOT NULL REFERENCES hotels(id),
-                    booking_id TEXT NOT NULL REFERENCES bookings(id),
-                    invoice_number TEXT NOT NULL,
-                    subtotal_usd REAL NOT NULL,
-                    total_expenses_usd REAL DEFAULT 0,
-                    total_usd REAL NOT NULL,
-                    bcv_rate REAL NOT NULL,
-                    total_ves REAL NOT NULL,
-                    payment_status TEXT CHECK(payment_status IN ('PAID', 'PENDING', 'CREDIT', 'VOIDED', 'REFUNDED')) DEFAULT 'PAID',
-                    payment_method_id TEXT,
-                    notes TEXT,
-                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-                )`,
-                'INSERT INTO invoices_migrated SELECT id, hotel_id, booking_id, invoice_number, subtotal_usd, total_expenses_usd, total_usd, bcv_rate, total_ves, COALESCE(payment_status, \'PAID\'), payment_method_id, notes, created_at FROM invoices',
-                'DROP TABLE invoices',
-                'ALTER TABLE invoices_migrated RENAME TO invoices',
-                'PRAGMA foreign_keys = ON'
-            ], 'write');
-        } catch (err) {
-            console.warn('invoices CHECK migration skipped:', err.message);
-        }
+        await db.migrate([
+            'DROP TABLE IF EXISTS invoices_migrated',
+            `CREATE TABLE invoices_migrated (
+                id TEXT PRIMARY KEY,
+                hotel_id TEXT NOT NULL REFERENCES hotels(id),
+                booking_id TEXT NOT NULL REFERENCES bookings(id),
+                invoice_number TEXT NOT NULL,
+                subtotal_usd REAL NOT NULL,
+                total_expenses_usd REAL DEFAULT 0,
+                total_usd REAL NOT NULL,
+                bcv_rate REAL NOT NULL,
+                total_ves REAL NOT NULL,
+                payment_status TEXT CHECK(payment_status IN ('PAID', 'PENDING', 'CREDIT', 'VOIDED', 'REFUNDED')) DEFAULT 'PAID',
+                payment_method_id TEXT,
+                notes TEXT,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            )`,
+            'INSERT INTO invoices_migrated SELECT id, hotel_id, booking_id, invoice_number, subtotal_usd, total_expenses_usd, total_usd, bcv_rate, total_ves, COALESCE(payment_status, \'PAID\'), payment_method_id, notes, created_at FROM invoices',
+            'DROP TABLE invoices',
+            'ALTER TABLE invoices_migrated RENAME TO invoices'
+        ]);
     }
 
     if (tableSqlMap.hotel_departments && tableSqlMap.hotel_departments.includes("'EXCURSION'")) {
-        try {
-            await db.batch([
-                'PRAGMA foreign_keys = OFF',
-                `CREATE TABLE hotel_departments_migrated (
-                    id TEXT PRIMARY KEY,
-                    hotel_id TEXT NOT NULL REFERENCES hotels(id),
-                    name TEXT NOT NULL,
-                    type TEXT DEFAULT 'OTHER',
-                    is_active INTEGER DEFAULT 1,
-                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-                )`,
-                'INSERT INTO hotel_departments_migrated SELECT id, hotel_id, name, type, is_active, created_at FROM hotel_departments',
-                'DROP TABLE hotel_departments',
-                'ALTER TABLE hotel_departments_migrated RENAME TO hotel_departments',
-                'PRAGMA foreign_keys = ON'
-            ], 'write');
-        } catch (err) {
-            console.warn('hotel_departments CHECK migration skipped:', err.message);
-        }
+        await db.migrate([
+            'DROP TABLE IF EXISTS hotel_departments_migrated',
+            `CREATE TABLE hotel_departments_migrated (
+                id TEXT PRIMARY KEY,
+                hotel_id TEXT NOT NULL REFERENCES hotels(id),
+                name TEXT NOT NULL,
+                type TEXT DEFAULT 'OTHER',
+                is_active INTEGER DEFAULT 1,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            )`,
+            'INSERT INTO hotel_departments_migrated SELECT id, hotel_id, name, type, is_active, created_at FROM hotel_departments',
+            'DROP TABLE hotel_departments',
+            'ALTER TABLE hotel_departments_migrated RENAME TO hotel_departments'
+        ]);
     }
 
     // 5. Create multi-tenant performance indexes & backfill users.hotel_id

@@ -14,7 +14,7 @@ const rawSiteUrl =
     process.env.PUBLIC_SITE_URL ||
     (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : '') ||
     (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : '') ||
-    'https://hoteleria-herrejose.vercel.app';
+    'https://hotelyposada.vercel.app';
 
 const SITE_URL = rawSiteUrl.trim().replace(/\/+$/, '');
 const TODAY_ISO = new Date().toISOString().slice(0, 10);
