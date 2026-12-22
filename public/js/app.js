@@ -710,7 +710,7 @@ function showLoginModal() {
                 </div>
                 <div class="mb-3">
                     <label for="loginPassword" class="form-label fw-semibold">Contraseña</label>
-                    <input type="password" class="form-control form-control-lg" id="loginPassword" autocomplete="current-password" required>
+                    ${UI.passwordFieldHtml({ id: 'loginPassword', required: true, autocomplete: 'current-password', size: 'lg' })}
                 </div>
 
                 <hr>
@@ -839,7 +839,7 @@ function showRegisterModal() {
                     </div>
                     <div class="col-6">
                         <label for="regPassword" class="form-label">Contraseña</label>
-                        <input type="password" class="form-control" id="regPassword" required>
+                        ${UI.passwordFieldHtml({ id: 'regPassword', required: true, autocomplete: 'new-password' })}
                     </div>
                 </div>
 

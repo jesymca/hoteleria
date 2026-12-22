@@ -3097,8 +3097,8 @@ export const ViewsHotel = {
                                     <input type="text" class="form-control" id="stPhone" placeholder="0414-1234567">
                                 </div>
                                 <div class="col-6">
-                                    <label class="form-label">Contraseña</label>
-                                    <input type="password" class="form-control" id="stPassword" required>
+                                    <label for="stPassword" class="form-label">Contraseña</label>
+                                    ${UI.passwordFieldHtml({ id: 'stPassword', required: true, autocomplete: 'new-password' })}
                                 </div>
                             </div>
                             <div class="mb-3">
@@ -3324,8 +3324,8 @@ export const ViewsHotel = {
                         </div>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label">Nueva Contraseña (Opcional)</label>
-                        <input type="password" class="form-control" id="stEditPassword" placeholder="Dejar en blanco para mantener la contraseña actual">
+                        <label for="stEditPassword" class="form-label">Nueva Contraseña (Opcional)</label>
+                        ${UI.passwordFieldHtml({ id: 'stEditPassword', placeholder: 'Dejar en blanco para mantener la contraseña actual', autocomplete: 'new-password' })}
                     </div>
                 </form>
             `,

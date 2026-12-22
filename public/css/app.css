@@ -183,6 +183,31 @@ a:focus-visible {
   border-color: var(--color-border);
 }
 
+.btn-password-toggle {
+  border: 1px solid var(--color-border);
+  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+  background-color: var(--color-surface);
+  color: var(--color-text-muted);
+  min-width: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.btn-password-toggle:hover,
+.btn-password-toggle:focus-visible,
+.btn-password-toggle:active {
+  background-color: var(--color-inset);
+  border-color: var(--color-border);
+  color: var(--color-text);
+}
+
+.input-group-lg > .btn-password-toggle {
+  min-width: 48px;
+  font-size: 1.1rem;
+}
+
 [data-theme="dark"] .bg-white,
 [data-theme="dark"] .bg-light,
 [data-theme="dark"] .table-light {

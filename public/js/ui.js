@@ -93,10 +93,58 @@ export const UI = {
         }
         bsModal.show();
         return bsModal;
+    },
+
+    passwordFieldHtml({ id, required = false, placeholder = '', autocomplete = 'current-password', size = '' }) {
+        const escapeAttr = (val) => String(val ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/"/g, '&quot;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+        const groupClass = size === 'lg' ? 'input-group input-group-lg' : 'input-group';
+        const inputClass = size === 'lg' ? 'form-control form-control-lg' : 'form-control';
+        const safeId = escapeAttr(id);
+        const acAttr = autocomplete ? ` autocomplete="${escapeAttr(autocomplete)}"` : '';
+        const phAttr = placeholder ? ` placeholder="${escapeAttr(placeholder)}"` : '';
+        const reqAttr = required ? ' required' : '';
+
+        return `<div class="${groupClass}">` +
+            `<input type="password" class="${inputClass}" id="${safeId}"${acAttr}${phAttr}${reqAttr}>` +
+            `<button type="button" class="btn btn-password-toggle" data-toggle-password="${safeId}" aria-label="Mostrar contraseña" aria-pressed="false" title="Mostrar contraseña">` +
+            `<i class="bi bi-eye" aria-hidden="true"></i>` +
+            `</button></div>`;
+    },
+
+    togglePasswordVisibility(btn) {
+        if (!btn || typeof document === 'undefined') return false;
+        const targetId = btn.getAttribute('data-toggle-password');
+        const input = (targetId && document.getElementById(targetId)) || btn.closest('.input-group')?.querySelector('input');
+        if (!input) return false;
+
+        const reveal = input.type === 'password';
+        input.type = reveal ? 'text' : 'password';
+        const label = reveal ? 'Ocultar contraseña' : 'Mostrar contraseña';
+        btn.setAttribute('aria-pressed', reveal ? 'true' : 'false');
+        btn.setAttribute('aria-label', label);
+        btn.setAttribute('title', label);
+
+        const icon = btn.querySelector('i');
+        if (icon) {
+            icon.classList.toggle('bi-eye', !reveal);
+            icon.classList.toggle('bi-eye-slash', reveal);
+        }
+        return reveal;
     }
 };
 
 if (typeof document !== 'undefined') {
+    document.addEventListener('click', (event) => {
+        const toggleBtn = event.target?.closest?.('[data-toggle-password]');
+        if (toggleBtn) {
+            UI.togglePasswordVisibility(toggleBtn);
+        }
+    });
+
     document.addEventListener('hidden.bs.modal', () => {
         setTimeout(() => {
             const visibleModals = document.querySelectorAll('.modal.show');
